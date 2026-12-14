@@ -1,0 +1,187 @@
+"""Criação automática (e idempotente) de cargos, categorias, canais, permissões e painéis."""
+from __future__ import annotations
+
+import logging
+
+import discord
+
+from data import ALL_ROLE_DEFS, CATEGORIES, GREEN, SEP, STAFF_KEYS
+from helpers import get_channel, get_role, log_action, make_embed
+from panels import PANELS, footer_for
+
+log = logging.getLogger("west")
+
+REASON = "WEST CENTRAL • configuração automática"
+
+
+# ── Permissões dos canais ────────────────────────────────────────────────────
+def build_overwrites(guild: discord.Guild, kind: str, roles: dict) -> dict:
+    PO = discord.PermissionOverwrite
+    everyone, membro = guild.default_role, roles["membro"]
+    staff = [roles[k] for k in STAFF_KEYS]
+
+    no_send = dict(
+        send_messages=False, send_messages_in_threads=False,
+        create_public_threads=False, create_private_threads=False, add_reactions=False,
+    )
+    staff_full = dict(
+        view_channel=True, read_message_history=True, send_messages=True, send_messages_in_threads=True,
+        add_reactions=True, embed_links=True, attach_files=True,
+    )
+    member_chat = dict(
+        view_channel=True, read_message_history=True, send_messages=True, send_messages_in_threads=True,
+        create_public_threads=True, add_reactions=True, embed_links=True, attach_files=True,
+        use_external_emojis=True, mention_everyone=False,
+    )
+
+    ow: dict = {}
+    if kind == "rules":  # todos veem, ninguém escreve
+        ow[everyone] = PO(view_channel=True, read_message_history=True, **no_send)
+    elif kind == "verify":  # novatos veem; depois de verificado o canal some
+        ow[everyone] = PO(view_channel=True, read_message_history=True, **no_send)
+        ow[membro] = PO(view_channel=False)
+    elif kind == "member_ro":  # só membros, somente leitura
+        ow[everyone] = PO(view_channel=False, **no_send)
+        ow[membro] = PO(view_channel=True, read_message_history=True, add_reactions=True)
+    elif kind == "member_chat":  # só membros, podem conversar
+        ow[everyone] = PO(view_channel=False)
+        ow[membro] = PO(**member_chat)
+    elif kind == "staff":  # só staff
+        ow[everyone] = PO(view_channel=False)
+    else:
+        raise ValueError(f"tipo de permissão desconhecido: {kind}")
+
+    for role in staff:
+        ow[role] = PO(**staff_full)
+    return ow
+
+
+# ── Cargos ───────────────────────────────────────────────────────────────────
+async def ensure_roles(bot, guild: discord.Guild, report: list[str]) -> dict:
+    roles: dict[str, discord.Role] = {}
+    created: list[discord.Role] = []
+    for d in ALL_ROLE_DEFS:
+        role = get_role(bot, guild, d["key"])
+        if role is None:
+            role = await guild.create_role(
+                name=d["name"], colour=discord.Colour(d["color"]), permissions=d["perms"],
+                hoist=d["hoist"], mentionable=d["mentionable"], reason=REASON,
+            )
+            bot.store.guild(guild.id)["roles"][d["key"]] = role.id
+            created.append(role)
+            log.info("Cargo criado: %s", role.name)
+        roles[d["key"]] = role
+    bot.store.save()
+    if created:
+        report.append(f"🎭 {len(created)} cargo(s) criado(s)")
+        await reorder_roles(guild, roles, report)
+    return roles
+
+
+async def reorder_roles(guild: discord.Guild, roles: dict, report: list[str]) -> None:
+    """Organiza a hierarquia logo abaixo do cargo do bot (ordem definida em data.py)."""
+    top = guild.me.top_role
+    ordenados = [roles[d["key"]] for d in ALL_ROLE_DEFS]
+    movíveis = [r for r in ordenados if not r.managed and r < top]
+    if len(movíveis) > top.position - 1:
+        report.append("⚠️ Não consegui organizar a hierarquia: suba o cargo do bot para o topo e use `/west setup`.")
+        return
+    posicao = top.position - 1
+    positions = {}
+    for role in movíveis:
+        positions[role] = posicao
+        posicao -= 1
+    try:
+        await guild.edit_role_positions(positions=positions, reason=REASON)
+        report.append("📶 Hierarquia de cargos organizada")
+    except discord.HTTPException as exc:
+        report.append(f"⚠️ Não consegui organizar a hierarquia ({exc.status}). Suba o cargo do bot para o topo.")
+
+
+# ── Categorias e canais ──────────────────────────────────────────────────────
+async def ensure_channels(bot, guild: discord.Guild, roles: dict, report: list[str]) -> int:
+    novos = 0
+    for cat in CATEGORIES:
+        categoria = discord.utils.get(guild.categories, name=cat["name"])
+        if categoria is None:
+            categoria = await guild.create_category(
+                cat["name"], overwrites=build_overwrites(guild, cat["kind"], roles), reason=REASON)
+            log.info("Categoria criada: %s", cat["name"])
+        for base, emoji, kind, topic in cat["channels"]:
+            canal = get_channel(bot, guild, base)
+            if canal is None:
+                canal = await guild.create_text_channel(
+                    f"{emoji}{SEP}{base}", category=categoria, topic=topic,
+                    overwrites=build_overwrites(guild, kind, roles), reason=REASON)
+                bot.store.guild(guild.id)["channels"][base] = canal.id
+                novos += 1
+                log.info("Canal criado: %s", canal.name)
+    bot.store.save()
+    if novos:
+        report.append(f"💬 {novos} canal(is) criado(s)")
+    return novos
+
+
+# ── Painéis (mensagens iniciais) ─────────────────────────────────────────────
+async def _find_panel(bot, guild, channel: discord.TextChannel, label: str):
+    """Procura o painel já publicado (pelo id salvo ou pelo rodapé) para nunca duplicar."""
+    saved = bot.store.guild(guild.id)["messages"].get(label)
+    if saved:
+        try:
+            return await channel.fetch_message(saved)
+        except discord.NotFound:
+            pass
+    alvo = footer_for(label)
+    async for msg in channel.history(limit=100):
+        if msg.author.id == bot.user.id and msg.embeds and msg.embeds[0].footer and msg.embeds[0].footer.text == alvo:
+            return msg
+    return None
+
+
+async def ensure_panels(bot, guild: discord.Guild, refresh: bool, report: list[str]) -> None:
+    publicados = atualizados = 0
+    for base, label, builder in PANELS:
+        canal = get_channel(bot, guild, base)
+        if canal is None:
+            report.append(f"⚠️ Canal `{base}` não encontrado — painel **{label}** não publicado")
+            continue
+        embed, view = builder(bot, guild)
+        existente = await _find_panel(bot, guild, canal, label)
+        if existente is None:
+            kwargs = {"embed": embed}
+            if view is not None:
+                kwargs["view"] = view
+            msg = await canal.send(**kwargs)
+            publicados += 1
+        else:
+            msg = existente
+            if refresh:
+                await existente.edit(embed=embed, view=view)
+                atualizados += 1
+        bot.store.guild(guild.id)["messages"][label] = msg.id
+    bot.store.save()
+    if publicados:
+        report.append(f"📨 {publicados} painel(is) publicado(s)")
+    if atualizados:
+        report.append(f"🔄 {atualizados} painel(is) atualizado(s)")
+
+
+# ── Orquestrador ─────────────────────────────────────────────────────────────
+async def run_setup(bot, guild: discord.Guild, refresh: bool = False) -> list[str]:
+    async with bot.setup_locks[guild.id]:
+        report: list[str] = []
+        if not guild.me.guild_permissions.administrator:
+            report.append("⚠️ O bot não tem permissão de **Administrador**; algumas etapas podem falhar.")
+        primeira_vez = not bot.store.guild(guild.id)["setup_done"]
+        roles = await ensure_roles(bot, guild, report)
+        await ensure_channels(bot, guild, roles, report)
+        await ensure_panels(bot, guild, refresh, report)
+        bot.store.guild(guild.id)["setup_done"] = True
+        bot.store.save()
+        if primeira_vez or any(not r.startswith("⚠️") for r in report):
+            await log_action(
+                bot, guild,
+                "🤠 Configuração inicial concluída" if primeira_vez else "🔧 Configuração verificada",
+                "\n".join(report) or "Tudo já estava no lugar.", color=GREEN,
+            )
+        return report

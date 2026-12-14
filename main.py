@@ -1,0 +1,255 @@
+"""WEST CENTRAL — bot do servidor Discord de Westbound (Roblox)."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import sys
+from collections import defaultdict
+
+import discord
+from discord import app_commands
+from discord.ext import commands
+from dotenv import load_dotenv
+
+from antispam import AntiSpam
+from data import BROWN, GOLD, GREEN, RED, ROLE_NAMES, CATEGORIES
+from helpers import get_channel, get_role, is_approver, log_action, make_embed
+from setup_guild import run_setup
+from storage import Store
+from views import ClanRegisterView, ColorView, PartnerView, ReviewView, RolesView, VerifyView
+
+load_dotenv()
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+log = logging.getLogger("west")
+
+
+def data_dir() -> str:
+    # No Railway, anexe um Volume: a variável RAILWAY_VOLUME_MOUNT_PATH é definida automaticamente.
+    return os.getenv("DATA_DIR") or os.getenv("RAILWAY_VOLUME_MOUNT_PATH") or "data"
+
+
+class WestBot(commands.Bot):
+    def __init__(self):
+        intents = discord.Intents.default()
+        intents.members = True          # privilegiada: ativar no Developer Portal
+        intents.message_content = True  # privilegiada: ativar no Developer Portal (anti-spam)
+        super().__init__(
+            command_prefix=commands.when_mentioned,
+            intents=intents,
+            help_command=None,
+            allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=True, replied_user=False),
+        )
+        self.store = Store(data_dir())
+        self.antispam = AntiSpam()
+        self.setup_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self.target_guild_id = int(os.getenv("GUILD_ID") or 0)
+        self._booted = False
+        self._tasks: set[asyncio.Task] = set()
+
+    def is_target(self, guild: discord.Guild) -> bool:
+        return not self.target_guild_id or guild.id == self.target_guild_id
+
+    async def setup_hook(self):
+        # Views persistentes: os botões continuam funcionando depois de reiniciar o bot.
+        for view in (VerifyView(), RolesView(), ColorView(), ClanRegisterView(), PartnerView(), ReviewView()):
+            self.add_view(view)
+        self.tree.add_command(WestGroup())
+
+    def spawn(self, coro) -> None:
+        task = asyncio.create_task(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def boot_guild(self, guild: discord.Guild) -> None:
+        if not self.is_target(guild):
+            return
+        try:
+            self.tree.copy_global_to(guild=guild)
+            await self.tree.sync(guild=guild)
+        except discord.HTTPException as exc:
+            log.warning("Falha ao sincronizar comandos em %s: %s", guild.name, exc)
+        try:
+            report = await run_setup(self, guild)
+            log.info("Setup de %s: %s", guild.name, " | ".join(report) or "nada a fazer")
+        except discord.Forbidden:
+            log.error("SEM PERMISSÃO em %s. Convide o bot com a permissão de Administrador e coloque o cargo dele no topo.", guild.name)
+        except Exception:
+            log.exception("Erro no setup de %s", guild.name)
+
+    async def on_ready(self):
+        log.info("Conectado como %s (%s servidor/es)", self.user, len(self.guilds))
+        if self._booted:
+            return
+        self._booted = True
+        for guild in self.guilds:
+            self.spawn(self.boot_guild(guild))
+
+    async def on_guild_join(self, guild: discord.Guild):
+        self.spawn(self.boot_guild(guild))
+
+    # ── Registro de ações administrativas ────────────────────────────────────
+    @staticmethod
+    async def _executor(guild: discord.Guild, action: discord.AuditLogAction, target_id: int):
+        await asyncio.sleep(1.5)  # o audit log demora um instante
+        try:
+            async for entry in guild.audit_logs(limit=8, action=action):
+                if entry.target and entry.target.id == target_id and (discord.utils.utcnow() - entry.created_at).total_seconds() < 20:
+                    return entry.user, entry.reason
+        except discord.HTTPException:
+            pass
+        return None, None
+
+    async def on_member_join(self, member: discord.Member):
+        if not self.is_target(member.guild):
+            return
+        await log_action(self, member.guild, "📥 Novo membro entrou",
+                         f"{member.mention} (`{member}`) • conta criada <t:{int(member.created_at.timestamp())}:R>", color=GOLD)
+
+    async def on_member_remove(self, member: discord.Member):
+        if not self.is_target(member.guild):
+            return
+        autor, motivo = await self._executor(member.guild, discord.AuditLogAction.kick, member.id)
+        if autor:
+            await log_action(self, member.guild, "👢 Membro expulso",
+                             f"`{member}` foi expulso por {autor.mention}.\nMotivo: {motivo or '—'}", color=RED)
+        else:
+            await log_action(self, member.guild, "📤 Membro saiu", f"`{member}` saiu do servidor.", color=BROWN)
+
+    async def on_member_ban(self, guild: discord.Guild, user: discord.User):
+        if not self.is_target(guild):
+            return
+        autor, motivo = await self._executor(guild, discord.AuditLogAction.ban, user.id)
+        quem = autor.mention if autor else "alguém"
+        await log_action(self, guild, "🔨 Membro banido", f"`{user}` foi banido por {quem}.\nMotivo: {motivo or '—'}", color=RED)
+
+    async def on_member_unban(self, guild: discord.Guild, user: discord.User):
+        if not self.is_target(guild):
+            return
+        autor, _ = await self._executor(guild, discord.AuditLogAction.unban, user.id)
+        quem = autor.mention if autor else "alguém"
+        await log_action(self, guild, "♻️ Banimento removido", f"`{user}` foi desbanido por {quem}.", color=GREEN)
+
+    async def on_member_update(self, before: discord.Member, after: discord.Member):
+        # quem dá boost no servidor recebe o cargo Booster automaticamente
+        if not self.is_target(after.guild) or before.premium_since == after.premium_since:
+            return
+        role = get_role(self, after.guild, "booster")
+        if role is None:
+            return
+        try:
+            if after.premium_since and role not in after.roles:
+                await after.add_roles(role, reason="Boost no servidor")
+                await log_action(self, after.guild, "💎 Novo booster", f"{after.mention} impulsionou o servidor.", color=GOLD)
+            elif not after.premium_since and role in after.roles:
+                await after.remove_roles(role, reason="Boost removido")
+        except discord.HTTPException:
+            pass
+
+    async def on_guild_channel_delete(self, channel):
+        if not self.is_target(channel.guild):
+            return
+        autor, _ = await self._executor(channel.guild, discord.AuditLogAction.channel_delete, channel.id)
+        quem = autor.mention if autor else "alguém"
+        await log_action(self, channel.guild, "🗑 Canal apagado", f"`#{channel.name}` foi apagado por {quem}.", color=RED)
+
+    async def on_guild_role_delete(self, role: discord.Role):
+        if not self.is_target(role.guild):
+            return
+        autor, _ = await self._executor(role.guild, discord.AuditLogAction.role_delete, role.id)
+        quem = autor.mention if autor else "alguém"
+        await log_action(self, role.guild, "🗑 Cargo apagado", f"O cargo `{role.name}` foi apagado por {quem}.", color=RED)
+
+    async def on_message(self, message: discord.Message):
+        if message.author.bot or message.guild is None or not self.is_target(message.guild):
+            return
+        try:
+            await self.antispam.check(self, message)
+        except Exception:
+            log.exception("Erro no anti-spam")
+
+
+# ── Comandos de barra (opcionais; tudo funciona sozinho sem eles) ────────────
+class WestGroup(app_commands.Group):
+    def __init__(self):
+        super().__init__(
+            name="west", description="Administração da WEST CENTRAL", guild_only=True,
+            default_permissions=discord.Permissions(administrator=True),
+        )
+
+    @app_commands.command(name="setup", description="Cria o que estiver faltando (cargos, canais e painéis).")
+    @app_commands.describe(atualizar_mensagens="Reedita os painéis já publicados com a versão mais nova")
+    async def setup_cmd(self, interaction: discord.Interaction, atualizar_mensagens: bool = False):
+        if not interaction.user.guild_permissions.administrator:
+            return await interaction.response.send_message("Apenas administradores.", ephemeral=True)
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            report = await run_setup(interaction.client, interaction.guild, refresh=atualizar_mensagens)
+        except discord.Forbidden:
+            return await interaction.followup.send("❌ Sem permissão. Dê **Administrador** ao bot e suba o cargo dele para o topo.", ephemeral=True)
+        await interaction.followup.send("✅ Configuração verificada.\n" + ("\n".join(report) or "Tudo já estava no lugar."), ephemeral=True)
+
+    @app_commands.command(name="status", description="Mostra o que está configurado e o que falta.")
+    async def status_cmd(self, interaction: discord.Interaction):
+        bot, guild = interaction.client, interaction.guild
+        roles_falt = [name for key, name in ROLE_NAMES.items() if get_role(bot, guild, key) is None]
+        chans_falt = [base for cat in CATEGORIES for base, *_ in cat["channels"] if get_channel(bot, guild, base) is None]
+        linhas = [
+            f"🎭 Cargos: **{len(ROLE_NAMES) - len(roles_falt)}/{len(ROLE_NAMES)}**",
+            f"💬 Canais: **{sum(len(c['channels']) for c in CATEGORIES) - len(chans_falt)}/{sum(len(c['channels']) for c in CATEGORIES)}**",
+        ]
+        if roles_falt:
+            linhas.append("Faltam cargos: " + ", ".join(roles_falt[:15]))
+        if chans_falt:
+            linhas.append("Faltam canais: " + ", ".join(chans_falt))
+        if not roles_falt and not chans_falt:
+            linhas.append("✅ Tudo configurado.")
+        await interaction.response.send_message("\n".join(linhas), ephemeral=True)
+
+
+bot = WestBot()
+
+ANUNCIOS = {
+    "westbound": ("notif_westbound", "atualizações-west", "🤠 Atualização do Westbound"),
+    "servidor": ("notif_servidor", "atualizações-servidor", "🛠 Atualização do servidor"),
+    "avisos": ("notif_avisos", "avisos-central", "📢 Aviso importante"),
+}
+
+
+@bot.tree.command(name="anunciar", description="Publica um anúncio marcando quem ativou essa notificação.")
+@app_commands.describe(tipo="Tipo de anúncio", titulo="Título", texto="Texto do anúncio")
+@app_commands.choices(tipo=[
+    app_commands.Choice(name="Atualização do Westbound", value="westbound"),
+    app_commands.Choice(name="Atualização do servidor", value="servidor"),
+    app_commands.Choice(name="Aviso importante", value="avisos"),
+])
+@app_commands.guild_only()
+@app_commands.default_permissions(manage_messages=True)
+async def anunciar(interaction: discord.Interaction, tipo: app_commands.Choice[str], titulo: str, texto: str):
+    if not is_approver(bot, interaction.user):
+        return await interaction.response.send_message("Apenas Moderador, Administrador ou Pires.", ephemeral=True)
+    role_key, canal_base, cabecalho = ANUNCIOS[tipo.value]
+    canal, role = get_channel(bot, interaction.guild, canal_base), get_role(bot, interaction.guild, role_key)
+    if canal is None or role is None:
+        return await interaction.response.send_message("Canal ou cargo de notificação não encontrado.", ephemeral=True)
+    embed = make_embed(f"{cabecalho} • {titulo}", texto.replace("\\n", "\n"), color=GOLD)
+    await canal.send(content=role.mention, embed=embed, allowed_mentions=discord.AllowedMentions(roles=[role]))
+    await interaction.response.send_message(f"✅ Anúncio publicado em {canal.mention}.", ephemeral=True)
+    await log_action(bot, interaction.guild, "📣 Anúncio publicado", f"{interaction.user.mention} publicou **{titulo}** em {canal.mention}.")
+
+
+@bot.tree.error
+async def on_tree_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
+    log.exception("Erro em comando", exc_info=error)
+    msg = "Algo deu errado. Tente de novo em instantes."
+    if interaction.response.is_done():
+        await interaction.followup.send(msg, ephemeral=True)
+    else:
+        await interaction.response.send_message(msg, ephemeral=True)
+
+
+if __name__ == "__main__":
+    token = os.getenv("DISCORD_TOKEN")
+    if not token:
+        sys.exit("❌ Defina a variável de ambiente DISCORD_TOKEN (veja o README).")
+    bot.run(token, log_handler=None)

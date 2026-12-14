@@ -1,0 +1,88 @@
+# 🤠 WEST CENTRAL — Bot do Discord (Westbound)
+
+Bot que **cria e configura sozinho** o servidor inteiro: categorias, canais, cargos (inclusive as 30 cores), permissões e todas as mensagens com botões (verificação, cargos, cores, registro de clans e parcerias).
+
+Tudo é **idempotente**: se o bot reiniciar, ele não duplica nada — só cria o que estiver faltando.
+
+---
+
+## 1) Criar o bot no Discord (você faz, leva 3 minutos)
+
+1. Acesse https://discord.com/developers/applications → **New Application** → nome: `West Central`.
+2. Aba **Bot** → **Reset Token** → copie o token (guarde em segredo, **nunca** coloque no GitHub).
+3. Ainda na aba **Bot**, role até **Privileged Gateway Intents** e ative as duas:
+   - ✅ **Server Members Intent**
+   - ✅ **Message Content Intent**
+4. Aba **General Information** → copie o **Application ID**.
+5. Abra este link (troque `SEU_APPLICATION_ID`) para adicionar o bot ao servidor:
+
+```
+https://discord.com/oauth2/authorize?client_id=SEU_APPLICATION_ID&permissions=8&scope=bot%20applications.commands
+```
+
+   A permissão **Administrador** (`permissions=8`) é necessária: o bot cria cargos e canais com permissões personalizadas.
+
+6. No servidor: **Configurações → Cargos** e arraste o cargo do bot para o **topo** da lista.
+7. Ative o **Modo Desenvolvedor** (Configurações → Avançado), clique com o botão direito no ícone do servidor → **Copiar ID do servidor** (será o `GUILD_ID`).
+
+## 2) Subir para o GitHub
+
+Crie um repositório **privado** e envie estes arquivos (o `.gitignore` já protege o `.env`):
+
+```bash
+git init
+git add .
+git commit -m "WEST CENTRAL bot"
+git branch -M main
+git remote add origin https://github.com/SEU_USUARIO/west-central-bot.git
+git push -u origin main
+```
+
+## 3) Hospedar no Railway
+
+1. https://railway.com → **New Project** → **Deploy from GitHub repo** → escolha o repositório.
+2. Aba **Variables**, adicione:
+   | Variável | Valor |
+   |---|---|
+   | `DISCORD_TOKEN` | o token do bot |
+   | `GUILD_ID` | o ID do seu servidor |
+3. **Volume (recomendado):** clique com o botão direito no projeto → **Volume** → monte em `/data`. O Railway define `RAILWAY_VOLUME_MOUNT_PATH` sozinho e o bot guarda as configurações lá. Sem volume ele continua funcionando (reencontra cargos, canais e mensagens pelo nome), mas é mais seguro com volume.
+4. Aguarde o deploy. Nos **Logs** deve aparecer `Conectado como ...`. Em seguida o bot monta o servidor sozinho (leva 1 a 2 minutos por causa dos 49 cargos).
+
+> ⚠️ Plano gratuito do Railway: os serviços podem "dormir" quando ficam ociosos e o crédito acaba. Para o bot ficar online 24h, use o plano Hobby ($5/mês).
+
+## 4) O que o bot faz sozinho
+
+| Sistema | Como funciona |
+|---|---|
+| **Estrutura** | 6 categorias, 27 canais, 49 cargos, com permissões e hierarquia |
+| **Verificação** | Novato só vê `regras-west` e `verificar-se`. O botão **VERIFICAR-SE** dá o cargo **Membro**, libera os canais, o canal de verificação some e a boas-vindas é enviada |
+| **Cargos** | Botões de gênero (exclusivo), orientação e notificações. Clicou = adiciona, clicou de novo = remove |
+| **Cores** | 30 cargos de cor (nomes discretos `◦ Vermelho`…). Dois menus + botão de remover. Só **uma** cor por vez |
+| **Clans** | Botão → formulário em 2 etapas (o Discord limita modais a 5 campos) → vai para `aprovacoes` → **Aprovar/Recusar** → publica em `clans-anuncios` com botão para entrar no Discord do clan e dá o cargo **Clan Lider** |
+| **Parcerias** | Mesmo fluxo, com cargo **Parceiro** |
+| **Anti-spam** | Flood (6 msgs/6s), mensagens repetidas, 5+ menções e convites de outros servidores → apaga e silencia 10 min. Staff é ignorada |
+| **Logs** | Entradas, saídas, expulsões, banimentos, verificações, aprovações, anti-spam, cargos/canais apagados → `logs-admin` |
+| **Booster** | Quem dá boost no servidor recebe o cargo **Booster** automaticamente |
+
+### Comandos (opcionais)
+- `/west setup` — recria o que estiver faltando. Com `atualizar_mensagens: True` reedita os painéis.
+- `/west status` — mostra o que está configurado.
+- `/anunciar` — Moderador+ publica um anúncio marcando quem ativou aquela notificação.
+
+## 5) Detalhes que você deve saber
+
+- Além dos canais pedidos, o bot cria a categoria **ADMINISTRAÇÃO** com `aprovacoes` e `logs-admin` (só a staff vê). Eles são necessários para a aprovação de clans e o registro de ações.
+- **Pires** e **Administrador**: Pires tem permissão de administrador; Administrador tem permissões amplas de gestão, sem ser admin total.
+- **Cor do nome:** os 4 cargos de staff (Pires, Administrador, Moderador, Ajudante) têm cor própria e ficam *acima* dos cargos de cor, então a staff vê a cor do cargo em vez da cor escolhida. Isso é proposital: moderador só consegue punir quem está abaixo dele na hierarquia. Se quiser que a staff use a cor escolhida, deixe esses cargos sem cor em **Configurações → Cargos**.
+- Os botões de clan/parceria só funcionam para quem já é **Membro**.
+- Para testar no seu PC: `pip install -r requirements.txt`, copie `.env.example` para `.env`, preencha e rode `python main.py`.
+
+## 6) Problemas comuns
+
+| Sintoma | Solução |
+|---|---|
+| `PrivilegedIntentsRequired` nos logs | Ative as duas intents no Developer Portal (passo 1.3) |
+| Cargos criados fora de ordem / "sem permissão" | Suba o cargo do bot para o topo e rode `/west setup` |
+| Botão não responde logo após reiniciar | Aguarde alguns segundos, o bot ainda está conectando |
+| Formulário de clan não chega ao solicitante | O membro precisa permitir mensagens privadas do servidor |

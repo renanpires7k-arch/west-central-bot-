@@ -1,0 +1,494 @@
+"""Botões, menus e formulários (verificação, cargos, cores, clans e parcerias)."""
+from __future__ import annotations
+
+import logging
+import re
+import time
+from typing import Optional
+
+import discord
+from discord import ui
+
+from data import (
+    BEIGE, BROWN, COLOR_KEYS, COLORS, GENDER_KEYS, GOLD, GREEN, GROUP_ROW, RED,
+    ROLE_BUTTONS, ROLE_NAMES,
+)
+from helpers import get_channel, get_role, is_approver, log_action, make_embed
+
+log = logging.getLogger("west")
+
+INVITE_RE = re.compile(
+    r"^(?:https?://)?(?:www\.)?(?:discord\.gg|discord(?:app)?\.com/invite)/([A-Za-z0-9-]{2,32})/?$",
+    re.IGNORECASE,
+)
+COOLDOWNS: dict[tuple[str, int], float] = {}
+PROCESSING: set[int] = set()  # mensagens de aprovação sendo processadas agora
+
+
+async def reply(interaction: discord.Interaction, *, content=None, embed=None) -> None:
+    """Resposta efêmera, funcione ou não como primeira resposta da interação."""
+    kwargs: dict = {"ephemeral": True}
+    if content is not None:
+        kwargs["content"] = content
+    if embed is not None:
+        kwargs["embed"] = embed
+    if interaction.response.is_done():
+        await interaction.followup.send(**kwargs)
+    else:
+        await interaction.response.send_message(**kwargs)
+
+
+def normalize_invite(text: str) -> Optional[str]:
+    m = INVITE_RE.match(text.strip())
+    return f"https://discord.gg/{m.group(1)}" if m else None
+
+
+def cooldown_left(kind: str, user_id: int) -> int:
+    return max(0, int(COOLDOWNS.get((kind, user_id), 0) - time.time()))
+
+
+def error_embed(text: str) -> discord.Embed:
+    return make_embed("⚠️ Atenção", text, color=RED)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# VERIFICAÇÃO
+# ══════════════════════════════════════════════════════════════════════════════
+async def post_welcome(bot, member: discord.Member) -> None:
+    guild = member.guild
+    channel = get_channel(bot, guild, "boas-vindas")
+    if channel is None:
+        return
+    cargos = get_channel(bot, guild, "escolher-cargos")
+    cores = get_channel(bot, guild, "escolher-cor")
+    chat = get_channel(bot, guild, "chat-west")
+    regras = get_channel(bot, guild, "regras-west")
+    linhas = [f"{member.mention}, seja muito bem-vindo(a) à **WEST CENTRAL**! 🤠\n"]
+    if cargos and cores:
+        linhas.append(f"🎭 Escolha seus cargos em {cargos.mention} e a cor do seu nome em {cores.mention}.")
+    if chat:
+        linhas.append(f"💬 Venha trocar uma ideia em {chat.mention}.")
+    if regras:
+        linhas.append(f"📜 Qualquer dúvida, releia as regras em {regras.mention}.")
+    embed = make_embed("🌵 UM NOVO FORASTEIRO CHEGOU À CIDADE!", "\n".join(linhas), color=GOLD)
+    embed.set_thumbnail(url=member.display_avatar.url)
+    embed.add_field(name="🏠 Morador nº", value=f"{guild.member_count}", inline=True)
+    try:
+        await channel.send(
+            content=member.mention, embed=embed,
+            allowed_mentions=discord.AllowedMentions(users=[member]),
+        )
+    except discord.HTTPException as exc:
+        log.warning("Falha ao enviar boas-vindas: %s", exc)
+
+
+class VerifyView(ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @ui.button(label="VERIFICAR-SE", emoji="✅", style=discord.ButtonStyle.success, custom_id="wc:verify")
+    async def verify(self, interaction: discord.Interaction, button: ui.Button):
+        bot, guild, member = interaction.client, interaction.guild, interaction.user
+        membro = get_role(bot, guild, "membro")
+        if membro is None:
+            return await reply(interaction, embed=error_embed("O cargo **Membro** não foi encontrado. Avise a administração."))
+        if membro in member.roles:
+            return await reply(interaction, embed=make_embed("✅ Você já está verificado!", "Aproveite a cidade, parceiro. 🤠", color=GREEN))
+        await interaction.response.defer(ephemeral=True)
+        try:
+            await member.add_roles(membro, reason="Verificação — WEST CENTRAL")
+        except discord.Forbidden:
+            return await reply(interaction, embed=error_embed(
+                "Não consegui te dar o cargo **Membro**. Avise a administração: o cargo do bot precisa estar acima de **Membro**."))
+        cargos = get_channel(bot, guild, "escolher-cargos")
+        cores = get_channel(bot, guild, "escolher-cor")
+        extra = ""
+        if cargos and cores:
+            extra = f"\n\nAgora escolha seus cargos em {cargos.mention} e a cor do nome em {cores.mention}."
+        await reply(interaction, embed=make_embed(
+            "✅ Verificação concluída!",
+            f"Bem-vindo à **WEST CENTRAL**, {member.display_name}! Todos os canais foram liberados.{extra}",
+            color=GREEN))
+        await post_welcome(bot, member)
+        await log_action(bot, guild, "✅ Membro verificado", f"{member.mention} (`{member}`) clicou em VERIFICAR-SE.", color=GREEN)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# CARGOS (gênero, orientação, notificações)
+# ══════════════════════════════════════════════════════════════════════════════
+async def toggle_role(interaction: discord.Interaction, key: str) -> None:
+    bot, guild, member = interaction.client, interaction.guild, interaction.user
+    membro = get_role(bot, guild, "membro")
+    if membro is not None and membro not in member.roles:
+        return await reply(interaction, embed=error_embed("Verifique-se primeiro no canal de verificação."))
+    role = get_role(bot, guild, key)
+    if role is None:
+        return await reply(interaction, embed=error_embed(f"O cargo **{ROLE_NAMES.get(key, key)}** não foi encontrado."))
+    await interaction.response.defer(ephemeral=True)
+    try:
+        if role in member.roles:
+            await member.remove_roles(role, reason="Seleção de cargos")
+            texto, cor = f"Cargo **{role.name}** removido.", BROWN
+        else:
+            if key in GENDER_KEYS:  # gênero é exclusivo
+                outros = [r for r in (get_role(bot, guild, k) for k in GENDER_KEYS if k != key) if r and r in member.roles]
+                if outros:
+                    await member.remove_roles(*outros, reason="Seleção de cargos")
+            await member.add_roles(role, reason="Seleção de cargos")
+            texto, cor = f"Cargo **{role.name}** adicionado!", GREEN
+    except discord.Forbidden:
+        return await reply(interaction, embed=error_embed(
+            "Não tenho permissão para mexer nesse cargo. Avise a administração (o cargo do bot precisa estar no topo)."))
+    await reply(interaction, embed=make_embed("🎭 Cargos", texto, color=cor))
+
+
+class RoleButton(ui.Button):
+    def __init__(self, key: str, label: str, emoji: str, group: str):
+        style = discord.ButtonStyle.success if group == "notif" else discord.ButtonStyle.secondary
+        super().__init__(label=label, emoji=emoji, style=style, custom_id=f"wc:role:{key}", row=GROUP_ROW[group])
+        self.key = key
+
+    async def callback(self, interaction: discord.Interaction):
+        await toggle_role(interaction, self.key)
+
+
+class RolesView(ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+        for key, label, emoji, group in ROLE_BUTTONS:
+            self.add_item(RoleButton(key, label, emoji, group))
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# CORES (apenas UM cargo de cor por vez)
+# ══════════════════════════════════════════════════════════════════════════════
+def _color_roles(bot, guild: discord.Guild) -> dict[str, discord.Role]:
+    out = {}
+    for key in COLOR_KEYS:
+        role = get_role(bot, guild, key)
+        if role is not None:
+            out[key] = role
+    return out
+
+
+async def apply_color(interaction: discord.Interaction, slug: str) -> None:
+    bot, guild, member = interaction.client, interaction.guild, interaction.user
+    membro = get_role(bot, guild, "membro")
+    if membro is not None and membro not in member.roles:
+        return await reply(interaction, embed=error_embed("Verifique-se primeiro no canal de verificação."))
+    roles = _color_roles(bot, guild)
+    novo = roles.get(f"cor_{slug}")
+    if novo is None:
+        return await reply(interaction, embed=error_embed("Esse cargo de cor não foi encontrado. Avise a administração."))
+    antigos = [r for r in member.roles if r in roles.values() and r != novo]
+    try:
+        if antigos:
+            await member.remove_roles(*antigos, reason="Troca de cor")
+        if novo not in member.roles:
+            await member.add_roles(novo, reason="Escolha de cor")
+    except discord.Forbidden:
+        return await reply(interaction, embed=error_embed(
+            "Não tenho permissão para entregar esse cargo. Avise a administração (o cargo do bot precisa estar no topo)."))
+    nome = next(n for s, n, _, _ in COLORS if s == slug)
+    await reply(interaction, embed=make_embed("🎨 Cor atualizada!", f"Agora o seu nome está na cor **{nome}**.", color=novo.colour.value or GOLD))
+
+
+class ColorSelect(ui.Select):
+    def __init__(self, part: int, items: list, placeholder: str):
+        options = [discord.SelectOption(label=n, value=s, emoji=e) for s, n, _, e in items]
+        super().__init__(custom_id=f"wc:color:{part}", placeholder=placeholder, options=options, min_values=1, max_values=1, row=part)
+
+    async def callback(self, interaction: discord.Interaction):
+        # reenvia o menu "limpo" para que a mesma cor possa ser escolhida de novo depois
+        await interaction.response.edit_message(view=ColorView())
+        await apply_color(interaction, self.values[0])
+
+
+class ColorView(ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+        self.add_item(ColorSelect(0, COLORS[:15], "🎨 Escolha sua cor — Parte 1 (quentes e verdes)"))
+        self.add_item(ColorSelect(1, COLORS[15:], "🎨 Escolha sua cor — Parte 2 (frias, rosas e neutras)"))
+
+    @ui.button(label="Remover minha cor", emoji="🧼", style=discord.ButtonStyle.secondary, custom_id="wc:color:clear", row=2)
+    async def clear(self, interaction: discord.Interaction, button: ui.Button):
+        bot, guild, member = interaction.client, interaction.guild, interaction.user
+        atuais = [r for r in member.roles if r in _color_roles(bot, guild).values()]
+        if not atuais:
+            return await reply(interaction, embed=make_embed("🎨 Cores", "Você não tem nenhuma cor no momento.", color=BROWN))
+        try:
+            await member.remove_roles(*atuais, reason="Remoção de cor")
+        except discord.Forbidden:
+            return await reply(interaction, embed=error_embed("Não tenho permissão para remover esse cargo."))
+        await reply(interaction, embed=make_embed("🎨 Cor removida", "Seu nome voltou à cor padrão.", color=BROWN))
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# CLANS E PARCERIAS
+# ══════════════════════════════════════════════════════════════════════════════
+async def submit_review(interaction: discord.Interaction, kind: str, fields: list[tuple]) -> None:
+    """Envia a solicitação para o canal de aprovações da administração."""
+    bot, guild, user = interaction.client, interaction.guild, interaction.user
+    channel = get_channel(bot, guild, "aprovacoes")
+    if channel is None:
+        return await reply(interaction, embed=error_embed("O canal de aprovações não foi encontrado. Avise a administração."))
+    titulo = "📜 Novo registro de clan — PENDENTE" if kind == "clan" else "🤝 Nova solicitação de parceria — PENDENTE"
+    embed = make_embed(
+        titulo, f"Solicitante: {user.mention} (`{user}`)", color=BEIGE,
+        footer=f"wc|{kind}|{user.id}", fields=fields,
+    )
+    try:
+        await channel.send(embed=embed, view=ReviewView(), allowed_mentions=discord.AllowedMentions.none())
+    except discord.HTTPException:
+        return await reply(interaction, embed=error_embed("Não consegui enviar sua solicitação. Tente novamente em instantes."))
+    COOLDOWNS[(kind, user.id)] = time.time() + 120
+    await reply(interaction, embed=make_embed(
+        "📨 Solicitação enviada!",
+        "A administração vai analisar o seu pedido. Você receberá uma mensagem privada com a resposta — "
+        "deixe as mensagens privadas do servidor liberadas.", color=GREEN))
+    await log_action(bot, guild, "📨 Solicitação recebida", f"{user.mention} enviou um pedido de **{'registro de clan' if kind == 'clan' else 'parceria'}**.")
+
+
+def _validar_comum(sigla: str, convite: str) -> tuple[Optional[str], Optional[str], Optional[str]]:
+    """Devolve (sigla, convite normalizado, erro)."""
+    sigla = sigla.strip()
+    if not (1 <= len(sigla) <= 5 and sigla.isalpha()):
+        return None, None, "A **sigla** precisa ter de 1 a 5 letras (sem números, espaços ou símbolos)."
+    link = normalize_invite(convite)
+    if link is None:
+        return None, None, "O **convite** precisa ser um link de servidor Discord (ex.: `https://discord.gg/abc123`)."
+    return sigla.upper(), link, None
+
+
+# ---------- Registro de clan (2 etapas: o Discord limita modais a 5 campos) ----------
+class ClanModal1(ui.Modal, title="Registrar clan • etapa 1/2"):
+    nome = ui.TextInput(label="Nome do clan", max_length=32)
+    sigla = ui.TextInput(label="Sigla (1 a 5 letras)", min_length=1, max_length=5)
+    lider = ui.TextInput(label="Nick do líder", max_length=40)
+    colider = ui.TextInput(label="Nick do co-líder", max_length=40, required=False)
+    convite = ui.TextInput(label="Convite do servidor Discord", placeholder="https://discord.gg/...", max_length=100)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        sigla, link, erro = _validar_comum(self.sigla.value, self.convite.value)
+        if erro:
+            return await reply(interaction, embed=error_embed(erro + "\nClique em **REGISTRAR MEU CLAN** e tente de novo."))
+        dados = {
+            "Nome do clan": self.nome.value.strip(),
+            "Sigla": sigla,
+            "Líder": self.lider.value.strip(),
+            "Co-líder": self.colider.value.strip() or "—",
+            "Convite": link,
+        }
+        await interaction.response.send_message(
+            embed=make_embed("📝 Etapa 1/2 concluída", "Falta pouco! Clique em **Continuar** para preencher a descrição e as vantagens do clan.", color=GOLD),
+            view=ClanContinueView(dados, interaction.user.id), ephemeral=True,
+        )
+
+
+class ClanModal2(ui.Modal, title="Registrar clan • etapa 2/2"):
+    descricao = ui.TextInput(label="Descrição do clan", style=discord.TextStyle.paragraph, max_length=500)
+    vantagens = ui.TextInput(label="Vantagens do clan", style=discord.TextStyle.paragraph, max_length=500)
+
+    def __init__(self, dados: dict):
+        super().__init__()
+        self.dados = dados
+
+    async def on_submit(self, interaction: discord.Interaction):
+        d = self.dados
+        campos = [
+            ("Nome do clan", d["Nome do clan"], True), ("Sigla", d["Sigla"], True),
+            ("Líder", d["Líder"], True), ("Co-líder", d["Co-líder"], True),
+            ("Convite", d["Convite"], False),
+            ("Descrição", self.descricao.value.strip(), False),
+            ("Vantagens", self.vantagens.value.strip(), False),
+        ]
+        await submit_review(interaction, "clan", campos)
+
+
+class ClanContinueView(ui.View):
+    def __init__(self, dados: dict, owner_id: int):
+        super().__init__(timeout=900)
+        self.dados, self.owner_id = dados, owner_id
+
+    @ui.button(label="Continuar (etapa 2/2)", emoji="➡️", style=discord.ButtonStyle.primary)
+    async def cont(self, interaction: discord.Interaction, button: ui.Button):
+        if interaction.user.id != self.owner_id:
+            return await reply(interaction, embed=error_embed("Este formulário é de outra pessoa."))
+        await interaction.response.send_modal(ClanModal2(self.dados))
+
+
+class ClanRegisterView(ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @ui.button(label="REGISTRAR MEU CLAN", emoji="📝", style=discord.ButtonStyle.primary, custom_id="wc:clan:open")
+    async def open(self, interaction: discord.Interaction, button: ui.Button):
+        falta = cooldown_left("clan", interaction.user.id)
+        if falta:
+            return await reply(interaction, embed=error_embed(f"Você acabou de enviar um pedido. Aguarde {falta}s para enviar outro."))
+        await interaction.response.send_modal(ClanModal1())
+
+
+# ---------- Parceria ----------
+class PartnerModal(ui.Modal, title="Começar parceria"):
+    nome = ui.TextInput(label="Nome do clan", max_length=32)
+    sigla = ui.TextInput(label="Sigla (1 a 5 letras)", min_length=1, max_length=5)
+    lider = ui.TextInput(label="Nick do líder", max_length=40)
+    descricao = ui.TextInput(label="Descrição / proposta de parceria", style=discord.TextStyle.paragraph, max_length=600)
+    convite = ui.TextInput(label="Convite do servidor Discord", placeholder="https://discord.gg/...", max_length=100)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        sigla, link, erro = _validar_comum(self.sigla.value, self.convite.value)
+        if erro:
+            return await reply(interaction, embed=error_embed(erro + "\nClique em **COMEÇAR PARCERIA** e tente de novo."))
+        campos = [
+            ("Nome do clan", self.nome.value.strip(), True), ("Sigla", sigla, True),
+            ("Líder", self.lider.value.strip(), True),
+            ("Convite", link, False),
+            ("Descrição", self.descricao.value.strip(), False),
+        ]
+        await submit_review(interaction, "partner", campos)
+
+
+class PartnerView(ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @ui.button(label="COMEÇAR PARCERIA", emoji="🤝", style=discord.ButtonStyle.success, custom_id="wc:partner:open")
+    async def open(self, interaction: discord.Interaction, button: ui.Button):
+        falta = cooldown_left("partner", interaction.user.id)
+        if falta:
+            return await reply(interaction, embed=error_embed(f"Você acabou de enviar um pedido. Aguarde {falta}s para enviar outro."))
+        await interaction.response.send_modal(PartnerModal())
+
+
+# ---------- Aprovação pela administração ----------
+def read_review(message: discord.Message) -> Optional[tuple[str, int, dict]]:
+    """Lê tipo, solicitante e campos direto do embed (assim nada se perde se o bot reiniciar)."""
+    if not message.embeds or not message.embeds[0].footer or not message.embeds[0].footer.text:
+        return None
+    partes = message.embeds[0].footer.text.split("|")
+    if len(partes) != 3 or partes[0] != "wc":
+        return None
+    campos = {f.name: f.value for f in message.embeds[0].fields}
+    return partes[1], int(partes[2]), campos
+
+
+def build_public(kind: str, f: dict, uid: int) -> tuple[discord.Embed, ui.View]:
+    sigla, nome = f.get("Sigla", "?"), f.get("Nome do clan", "?")
+    if kind == "clan":
+        embed = make_embed(f"⚜ [{sigla}] {nome}", f.get("Descrição"), color=GOLD, footer="WEST CENTRAL • Clan aprovado")
+        embed.add_field(name="👑 Líder", value=f.get("Líder", "—"), inline=True)
+        embed.add_field(name="🛡 Co-líder", value=f.get("Co-líder", "—"), inline=True)
+        embed.add_field(name="📌 Representante", value=f"<@{uid}>", inline=True)
+        embed.add_field(name="🌟 Vantagens", value=f.get("Vantagens", "—"), inline=False)
+    else:
+        embed = make_embed(f"🤝 PARCERIA • [{sigla}] {nome}", f.get("Descrição"), color=BEIGE, footer="WEST CENTRAL • Parceiro oficial")
+        embed.add_field(name="👑 Líder", value=f.get("Líder", "—"), inline=True)
+        embed.add_field(name="📌 Representante", value=f"<@{uid}>", inline=True)
+    view = ui.View(timeout=None)
+    view.add_item(ui.Button(label="Entrar no Discord do clan", emoji="🏰", style=discord.ButtonStyle.link, url=f["Convite"]))
+    return embed, view
+
+
+async def finalize_review(
+    interaction: discord.Interaction, message: discord.Message, approved: bool, motivo: str = ""
+) -> None:
+    bot, guild = interaction.client, interaction.guild
+    if message.id in PROCESSING:
+        return
+    PROCESSING.add(message.id)
+    try:
+        info = read_review(message)
+        if info is None:
+            return await reply(interaction, embed=error_embed("Não consegui ler esta solicitação."))
+        kind, uid, f = info
+        agora = f"<t:{int(time.time())}:f>"
+        destino = None
+        if approved:
+            destino = get_channel(bot, guild, "clans-anuncios")
+            if destino is None:
+                return await reply(interaction, embed=error_embed("O canal **clans-anuncios** não foi encontrado."))
+            embed, view = build_public(kind, f, uid)
+            await destino.send(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
+            if kind == "clan":
+                lista = get_channel(bot, guild, "lista-de-clans")
+                if lista:
+                    await lista.send(
+                        f"⚜ **[{f['Sigla']}] {f['Nome do clan']}** — Líder: {f['Líder']} • [Entrar no Discord]({f['Convite']})",
+                        allowed_mentions=discord.AllowedMentions.none(),
+                    )
+            role_key = "clan_lider" if kind == "clan" else "parceiro"
+            role = get_role(bot, guild, role_key)
+            solicitante = guild.get_member(uid)
+            if role and solicitante:
+                try:
+                    await solicitante.add_roles(role, reason="Aprovação de clan/parceria")
+                except discord.Forbidden:
+                    log.warning("Sem permissão para dar o cargo %s", role_key)
+
+        # atualiza a mensagem de aprovação
+        novo = message.embeds[0].copy()
+        status = "APROVADO ✅" if approved else "RECUSADO ❌"
+        novo.title = (novo.title or "").replace("PENDENTE", status)
+        novo.colour = GREEN if approved else RED
+        novo.add_field(name="Decisão", value=f"{status} por {interaction.user.mention} em {agora}", inline=False)
+        if not approved and motivo:
+            novo.add_field(name="Motivo", value=motivo[:1000], inline=False)
+        await message.edit(embed=novo, view=None)
+
+        # avisa o solicitante por mensagem privada
+        membro = guild.get_member(uid)
+        if membro:
+            if approved:
+                txt = f"🎉 Seu pedido de **{'clan' if kind == 'clan' else 'parceria'}** (**{f['Nome do clan']}**) foi **aprovado** e já está em {destino.mention}!"
+            else:
+                txt = f"Seu pedido de **{'clan' if kind == 'clan' else 'parceria'}** (**{f['Nome do clan']}**) foi **recusado**."
+                if motivo:
+                    txt += f"\n**Motivo:** {motivo}"
+            try:
+                await membro.send(embed=make_embed("WEST CENTRAL", txt, color=GREEN if approved else RED))
+            except discord.HTTPException:
+                pass
+
+        await log_action(
+            bot, guild, f"{'✅' if approved else '❌'} Solicitação {status.split()[0].lower()}",
+            f"{interaction.user.mention} {'aprovou' if approved else 'recusou'} o pedido de <@{uid}> — **{f.get('Nome do clan', '?')}** ({'clan' if kind == 'clan' else 'parceria'}).",
+            color=GREEN if approved else RED,
+        )
+        try:
+            await interaction.followup.send("Pronto! ✅" if approved else "Solicitação recusada.", ephemeral=True)
+        except discord.HTTPException:
+            pass
+    finally:
+        PROCESSING.discard(message.id)
+
+
+class RejectModal(ui.Modal, title="Recusar solicitação"):
+    motivo = ui.TextInput(label="Motivo (opcional)", style=discord.TextStyle.paragraph, required=False, max_length=300)
+
+    def __init__(self, message: discord.Message):
+        super().__init__()
+        self.message = message
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        await finalize_review(interaction, self.message, False, self.motivo.value.strip())
+
+
+class ReviewView(ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @ui.button(label="Aprovar", emoji="✅", style=discord.ButtonStyle.success, custom_id="wc:rev:approve")
+    async def approve(self, interaction: discord.Interaction, button: ui.Button):
+        if not is_approver(interaction.client, interaction.user):
+            return await reply(interaction, embed=error_embed("Apenas Moderador, Administrador ou Pires podem aprovar."))
+        await interaction.response.defer(ephemeral=True)
+        await finalize_review(interaction, interaction.message, True)
+
+    @ui.button(label="Recusar", emoji="❌", style=discord.ButtonStyle.danger, custom_id="wc:rev:reject")
+    async def reject(self, interaction: discord.Interaction, button: ui.Button):
+        if not is_approver(interaction.client, interaction.user):
+            return await reply(interaction, embed=error_embed("Apenas Moderador, Administrador ou Pires podem recusar."))
+        await interaction.response.send_modal(RejectModal(interaction.message))
