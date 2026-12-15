@@ -66,6 +66,7 @@ git push -u origin main
 | **Logs** | Entradas, saídas, expulsões, banimentos, verificações, aprovações, anti-spam, cargos/canais apagados → `logs-admin` |
 | **Booster** | Quem dá boost no servidor recebe o cargo **Booster** automaticamente |
 | **Ranking de convites** | O painel mostra o top 5 por entradas atribuídas a convites; o histórico fica salvo no volume de dados |
+| **Prêmio de convites** | Hoje, 15/12/2026 às 15h de Brasília, o bot oferece por DM o cargo **Ajudante** ao maior convidador (exceto o dono). Cada pessoa tem 15 minutos para aceitar ou recusar; se estiver fora do servidor, recebe um convite e ganha o cargo ao voltar |
 
 ### Comandos (opcionais)
 - `/painel` — abre um painel privado com as ferramentas administrativas: reset de verificação, remoção de clans por seleção (também limpa anúncios e cargos específicos), setup/status, anúncios, notícias e mensagens do bot.
