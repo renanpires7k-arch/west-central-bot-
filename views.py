@@ -13,7 +13,10 @@ from data import (
     BEIGE, BROWN, COLOR_KEYS, COLORS, GENDER_KEYS, GOLD, GREEN, GROUP_ROW, RED,
     ROLE_BUTTONS, ROLE_NAMES,
 )
-from helpers import get_channel, get_role, is_approver, log_action, make_embed
+from helpers import (
+    clean_name, get_channel, get_role, is_approver, list_clans, log_action, make_embed,
+    register_clan, set_nick,
+)
 
 log = logging.getLogger("west")
 
@@ -54,7 +57,7 @@ def error_embed(text: str) -> discord.Embed:
 # ══════════════════════════════════════════════════════════════════════════════
 # VERIFICAÇÃO
 # ══════════════════════════════════════════════════════════════════════════════
-async def post_welcome(bot, member: discord.Member) -> None:
+async def post_welcome(bot, member: discord.Member, sigla: Optional[str] = None) -> None:
     guild = member.guild
     channel = get_channel(bot, guild, "boas-vindas")
     if channel is None:
@@ -64,6 +67,8 @@ async def post_welcome(bot, member: discord.Member) -> None:
     chat = get_channel(bot, guild, "chat-west")
     regras = get_channel(bot, guild, "regras-west")
     linhas = [f"{member.mention}, seja muito bem-vindo(a) à **WEST CENTRAL**! 🤠\n"]
+    if sigla:
+        linhas.append(f"🏰 Clan: **{sigla}**")
     if cargos and cores:
         linhas.append(f"🎭 Escolha seus cargos em {cargos.mention} e a cor do seu nome em {cores.mention}.")
     if chat:
@@ -82,6 +87,95 @@ async def post_welcome(bot, member: discord.Member) -> None:
         log.warning("Falha ao enviar boas-vindas: %s", exc)
 
 
+async def finish_verification(interaction: discord.Interaction, nome: str, sigla: Optional[str]) -> None:
+    """Última etapa: cargo Membro, apelido (SIGLA | Nome), boas-vindas e registro."""
+    bot, guild, member = interaction.client, interaction.guild, interaction.user
+    if not interaction.response.is_done():
+        await interaction.response.defer(ephemeral=True)
+
+    async def done(embed: discord.Embed) -> None:
+        await interaction.edit_original_response(embed=embed, view=None)
+
+    membro = get_role(bot, guild, "membro")
+    if membro is None:
+        return await done(error_embed("O cargo **Membro** não foi encontrado. Avise a administração."))
+    if membro in member.roles:
+        return await done(make_embed("✅ Você já está verificado!", "Aproveite a cidade, parceiro. 🤠", color=GREEN))
+    try:
+        await member.add_roles(membro, reason="Verificação — WEST CENTRAL")
+    except discord.Forbidden:
+        return await done(error_embed(
+            "Não consegui te dar o cargo **Membro**. Avise a administração: o cargo do bot precisa estar acima de **Membro**."))
+
+    ok, nick = await set_nick(member, sigla, nome)
+    cargos = get_channel(bot, guild, "escolher-cargos")
+    cores = get_channel(bot, guild, "escolher-cor")
+    linhas = [f"Bem-vindo à **WEST CENTRAL**! Todos os canais foram liberados."]
+    linhas.append(f"🏷 Seu apelido: **{nick}**" if ok else
+                  f"⚠️ Não consegui mudar seu apelido (o Discord não permite para o dono ou cargos acima do bot). Pedimos que você mude manualmente para **{nick}**.")
+    if cargos and cores:
+        linhas.append(f"\nAgora escolha seus cargos em {cargos.mention} e a cor do nome em {cores.mention}.")
+    await done(make_embed("✅ Verificação concluída!", "\n".join(linhas), color=GREEN))
+    await post_welcome(bot, member, sigla)
+    await log_action(
+        bot, guild, "✅ Membro verificado",
+        f"{member.mention} (`{member}`) se verificou como **{nick}**" + (f" • clan **{sigla}**" if sigla else " • sem clan") + ".",
+        color=GREEN)
+
+
+class ClanPick(ui.Select):
+    def __init__(self, items: list, index: int, total: int):
+        options = [
+            discord.SelectOption(
+                label=f"[{sig}] {info['nome']}"[:100], value=sig,
+                description="Clan parceiro" if info.get("tipo") == "partner" else "Clan registrado",
+                emoji="🤝" if info.get("tipo") == "partner" else "🏰")
+            for sig, info in items
+        ]
+        sufixo = f" ({index + 1}/{total})" if total > 1 else ""
+        super().__init__(placeholder=f"🏰 Já sou de um clan — escolha o seu{sufixo}", options=options, row=index)
+
+    async def callback(self, interaction: discord.Interaction):
+        await finish_verification(interaction, self.view.nome, self.values[0])
+
+
+class VerifyClanView(ui.View):
+    """Segunda etapa da verificação: escolher o clan (ou dizer que não tem)."""
+
+    def __init__(self, nome: str, clans: dict):
+        super().__init__(timeout=600)
+        self.nome = nome
+        itens = sorted(clans.items())[:100]  # 4 menus x 25 opções
+        grupos = [itens[i:i + 25] for i in range(0, len(itens), 25)]
+        for i, grupo in enumerate(grupos):
+            self.add_item(ClanPick(grupo, i, len(grupos)))
+
+    @ui.button(label="Não faço parte de nenhum clan", emoji="🚫", style=discord.ButtonStyle.secondary, row=4)
+    async def sem_clan(self, interaction: discord.Interaction, button: ui.Button):
+        await finish_verification(interaction, self.nome, None)
+
+
+class VerifyModal(ui.Modal, title="Verificação • WEST CENTRAL"):
+    nome = ui.TextInput(label="Como você quer ser chamado?", placeholder="Ex.: Matheus", min_length=2, max_length=24)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        nome = clean_name(self.nome.value)
+        if not nome:
+            return await reply(interaction, embed=error_embed(
+                "Esse nome não é válido. Use de 2 a 24 caracteres, sem links de convite.\nClique em **VERIFICAR-SE** e tente de novo."))
+        await interaction.response.defer(ephemeral=True)
+        clans = await list_clans(interaction.client, interaction.guild)
+        if not clans:  # ainda não há clans no servidor: verifica direto
+            return await finish_verification(interaction, nome, None)
+        await interaction.followup.send(
+            embed=make_embed(
+                f"🏷 Prazer, {nome}!",
+                "Você já faz parte de algum clan do servidor?\n\n"
+                "• **Sim:** escolha o seu no menu abaixo. Seu apelido ficará `SIGLA | " + nome + "`.\n"
+                "• **Não:** clique em **Não faço parte de nenhum clan**.", color=GOLD),
+            view=VerifyClanView(nome, clans), ephemeral=True)
+
+
 class VerifyView(ui.View):
     def __init__(self):
         super().__init__(timeout=None)
@@ -94,23 +188,7 @@ class VerifyView(ui.View):
             return await reply(interaction, embed=error_embed("O cargo **Membro** não foi encontrado. Avise a administração."))
         if membro in member.roles:
             return await reply(interaction, embed=make_embed("✅ Você já está verificado!", "Aproveite a cidade, parceiro. 🤠", color=GREEN))
-        await interaction.response.defer(ephemeral=True)
-        try:
-            await member.add_roles(membro, reason="Verificação — WEST CENTRAL")
-        except discord.Forbidden:
-            return await reply(interaction, embed=error_embed(
-                "Não consegui te dar o cargo **Membro**. Avise a administração: o cargo do bot precisa estar acima de **Membro**."))
-        cargos = get_channel(bot, guild, "escolher-cargos")
-        cores = get_channel(bot, guild, "escolher-cor")
-        extra = ""
-        if cargos and cores:
-            extra = f"\n\nAgora escolha seus cargos em {cargos.mention} e a cor do nome em {cores.mention}."
-        await reply(interaction, embed=make_embed(
-            "✅ Verificação concluída!",
-            f"Bem-vindo à **WEST CENTRAL**, {member.display_name}! Todos os canais foram liberados.{extra}",
-            color=GREEN))
-        await post_welcome(bot, member)
-        await log_action(bot, guild, "✅ Membro verificado", f"{member.mention} (`{member}`) clicou em VERIFICAR-SE.", color=GREEN)
+        await interaction.response.send_modal(VerifyModal())
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -272,6 +350,8 @@ class ClanModal1(ui.Modal, title="Registrar clan • etapa 1/2"):
         sigla, link, erro = _validar_comum(self.sigla.value, self.convite.value)
         if erro:
             return await reply(interaction, embed=error_embed(erro + "\nClique em **REGISTRAR MEU CLAN** e tente de novo."))
+        if sigla in await list_clans(interaction.client, interaction.guild):
+            return await reply(interaction, embed=error_embed(f"A sigla **{sigla}** já está em uso por outro clan. Escolha outra e tente de novo."))
         dados = {
             "Nome do clan": self.nome.value.strip(),
             "Sigla": sigla,
@@ -341,6 +421,8 @@ class PartnerModal(ui.Modal, title="Começar parceria"):
         sigla, link, erro = _validar_comum(self.sigla.value, self.convite.value)
         if erro:
             return await reply(interaction, embed=error_embed(erro + "\nClique em **COMEÇAR PARCERIA** e tente de novo."))
+        if sigla in await list_clans(interaction.client, interaction.guild):
+            return await reply(interaction, embed=error_embed(f"A sigla **{sigla}** já está em uso por outro clan. Escolha outra e tente de novo."))
         campos = [
             ("Nome do clan", self.nome.value.strip(), True), ("Sigla", sigla, True),
             ("Líder", self.lider.value.strip(), True),
@@ -405,27 +487,35 @@ async def finalize_review(
         kind, uid, f = info
         agora = f"<t:{int(time.time())}:f>"
         destino = None
+        nick_info = ""
         if approved:
+            if f.get("Sigla", "").upper() in await list_clans(bot, guild):
+                return await reply(interaction, embed=error_embed(
+                    f"A sigla **{f.get('Sigla')}** já está em uso por outro clan. Recuse este pedido e peça para trocar a sigla."))
             destino = get_channel(bot, guild, "clans-anuncios")
             if destino is None:
                 return await reply(interaction, embed=error_embed("O canal **clans-anuncios** não foi encontrado."))
             embed, view = build_public(kind, f, uid)
             await destino.send(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
-            if kind == "clan":
-                lista = get_channel(bot, guild, "lista-de-clans")
-                if lista:
-                    await lista.send(
-                        f"⚜ **[{f['Sigla']}] {f['Nome do clan']}** — Líder: {f['Líder']} • [Entrar no Discord]({f['Convite']})",
-                        allowed_mentions=discord.AllowedMentions.none(),
-                    )
+            lista = get_channel(bot, guild, "lista-de-clans")
+            if lista:
+                icone = "⚜" if kind == "clan" else "🤝"
+                await lista.send(
+                    f"{icone} **[{f['Sigla']}] {f['Nome do clan']}** — Líder: {f['Líder']} • [Entrar no Discord]({f['Convite']})",
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+            register_clan(bot, guild, f["Sigla"], f["Nome do clan"], kind, uid)
             role_key = "clan_lider" if kind == "clan" else "parceiro"
             role = get_role(bot, guild, role_key)
             solicitante = guild.get_member(uid)
-            if role and solicitante:
-                try:
-                    await solicitante.add_roles(role, reason="Aprovação de clan/parceria")
-                except discord.Forbidden:
-                    log.warning("Sem permissão para dar o cargo %s", role_key)
+            if solicitante:
+                if role:
+                    try:
+                        await solicitante.add_roles(role, reason="Aprovação de clan/parceria")
+                    except discord.Forbidden:
+                        log.warning("Sem permissão para dar o cargo %s", role_key)
+                ok, nick = await set_nick(solicitante, f["Sigla"])
+                nick_info = f"Apelido: **{nick}**" if ok else f"não consegui mudar o apelido de {solicitante.mention} (deveria ser **{nick}**)"
 
         # atualiza a mensagem de aprovação
         novo = message.embeds[0].copy()
@@ -442,6 +532,8 @@ async def finalize_review(
         if membro:
             if approved:
                 txt = f"🎉 Seu pedido de **{'clan' if kind == 'clan' else 'parceria'}** (**{f['Nome do clan']}**) foi **aprovado** e já está em {destino.mention}!"
+                if nick_info.startswith("Apelido"):
+                    txt += f"\n🏷 Seu apelido no servidor agora é {nick_info.split(': ', 1)[1]}."
             else:
                 txt = f"Seu pedido de **{'clan' if kind == 'clan' else 'parceria'}** (**{f['Nome do clan']}**) foi **recusado**."
                 if motivo:
@@ -457,7 +549,7 @@ async def finalize_review(
             color=GREEN if approved else RED,
         )
         try:
-            await interaction.followup.send("Pronto! ✅" if approved else "Solicitação recusada.", ephemeral=True)
+            await interaction.followup.send(("Pronto! ✅ " + nick_info) if approved else "Solicitação recusada.", ephemeral=True)
         except discord.HTTPException:
             pass
     finally:
