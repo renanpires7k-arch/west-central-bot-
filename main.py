@@ -246,6 +246,29 @@ class WestGroup(app_commands.Group):
         await interaction.followup.send(f"✅ Clan **{sigla.upper()}** removido." if ok else f"Não encontrei nenhum clan com a sigla **{sigla.upper()}**.", ephemeral=True)
 
     @app_commands.command(
+        name="ver_avisos",
+        description="Consulta quantos avisos de xingamento um membro tem.",
+    )
+    @app_commands.describe(membro="Membro cujos avisos serão consultados")
+    async def ver_avisos_cmd(self, interaction: discord.Interaction, membro: discord.Member):
+        if not is_approver(interaction.client, interaction.user):
+            return await interaction.response.send_message(
+                "Apenas moderadores, administradores ou aprovadores podem usar este comando.",
+                ephemeral=True,
+            )
+
+        avisos = xingamentos.consultar_avisos(
+            interaction.client,
+            interaction.guild.id,
+            membro.id,
+        )
+        await interaction.response.send_message(
+            f"📊 {membro.mention} tem **{avisos}/{xingamentos.LIMITE - 1}** "
+            "aviso(s) de xingamento registrado(s).",
+            ephemeral=True,
+        )
+
+    @app_commands.command(
         name="remover_xingamento",
         description="Remove aviso(s) de xingamento de um membro.",
     )
