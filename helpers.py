@@ -188,6 +188,19 @@ def register_clan(
     _save_clans_store(store)
 
 
+def remove_clan(bot, guild: Optional[discord.Guild], sigla: str) -> bool:
+    """Remove um clan pela sigla. Retorna True se ele existia."""
+    store = _load_clans_store()
+    guild_key = str(guild.id) if guild else "global"
+    clans = store.get(guild_key)
+    if not isinstance(clans, dict):
+        return False
+    if clans.pop(sigla.strip().upper(), None) is None:
+        return False
+    _save_clans_store(store)
+    return True
+
+
 async def log_action(
     bot,
     guild: Optional[discord.Guild],
