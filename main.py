@@ -487,6 +487,6 @@ if __name__ == "__main__":
     if not token:
         sys.exit("❌ Defina a variável de ambiente DISCORD_TOKEN (veja o README).")
     bot.run(token, log_handler=None)
-```[cite: 1, 2]
+```[cite: 1]
 
-Lembre-se de não copiar as linhas com ```` ``` ```` ao colar no seu `main.py`.
+Dica: se o seu editor tiver botão de **Copiar** no canto do bloco de código, use ele em vez de arrastar o mouse até o fim, assim não pega a linha do fechamento do bloco. Se quiser que eu já gere o arquivo `.py` pronto para download, é só falar!
