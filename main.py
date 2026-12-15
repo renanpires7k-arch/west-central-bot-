@@ -12,6 +12,7 @@ from discord import app_commands
 from discord.ext import commands
 from dotenv import load_dotenv
 
+import protecao
 from antispam import AntiSpam
 from data import BROWN, CATEGORIES, COLOR_KEYS, GENDER_KEYS, GOLD, GREEN, RED, ROLE_NAMES, SEP
 from helpers import get_channel, get_role, is_approver, log_action, make_embed, remove_clan
@@ -22,6 +23,9 @@ from views import ClanRegisterView, ColorView, PartnerView, ReviewView, RolesVie
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger("west")
+
+# False = ninguém vê os comandos de barra. Troque para True para liberar.
+COMANDOS_VISIVEIS = False
 
 # Canais extras criados além dos definidos em data.py: (nome-base, emoji)
 CANAIS_EXTRAS = (("midias-imagens", "📸"), ("resenha", "💬"))
@@ -74,6 +78,7 @@ class WestBot(commands.Bot):
         for view in (VerifyView(), RolesView(), ColorView(), ClanRegisterView(), PartnerView(), ReviewView()):
             self.add_view(view)
         self.tree.add_command(WestGroup())
+        protecao.instalar(self)
 
     def spawn(self, coro) -> None:
         task = asyncio.create_task(coro)
@@ -84,7 +89,11 @@ class WestBot(commands.Bot):
         if not self.is_target(guild):
             return
         try:
-            self.tree.copy_global_to(guild=guild)
+            if COMANDOS_VISIVEIS:
+                self.tree.copy_global_to(guild=guild)
+            else:
+                self.tree.clear_commands(guild=guild)
+                await self.http.bulk_upsert_global_commands(self.application_id, [])
             await self.tree.sync(guild=guild)
         except discord.HTTPException as exc:
             log.warning("Falha ao sincronizar comandos em %s: %s", guild.name, exc)
