@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import logging
 import re
-import time
 import unicodedata
 from datetime import timedelta
 
@@ -29,11 +28,10 @@ LIMITE = 3                  # na 3ª vez vem o mute (as duas primeiras são avis
 DURACAO_MUTE = timedelta(hours=1)
 APAGAR_MENSAGEM = True      # apaga a mensagem que tinha o xingamento
 CENSURAR_NO_AVISO = False   # False = mostra a mensagem completa no aviso público; True = mostra só f**** , p**** ...
-INTERVALO = 5               # segundos: várias mensagens seguidas não contam como vários avisos
 
 # ── Palavras (sem acento e em minúsculas; variações com acento, repetição de letras e números são detectadas) ──
 PALAVRAS_PT = """
-puta putaria puteiro putinha fdp pqp vsf vtnc tnc vtmnc
+puta putaria puteiro putinha pinto pintos fdp pqp vsf vtnc tnc vtmnc
 porra caralho carai karalho crl krl cacete merda merdinha bosta
 cu cuzao cuzinho buceta bct xoxota xereca ppk piroca punheta punheteiro siririca
 foda foder fodase fodido fodida fudido fudida fodeu fode fodendo fuder
@@ -128,9 +126,6 @@ async def remover_aviso(
 
 
 # ── Ação ─────────────────────────────────────────────────────────────────────
-ULTIMO: dict[tuple[int, int], float] = {}
-
-
 async def _apagar(message: discord.Message) -> None:
     if not APAGAR_MENSAGEM:
         return
@@ -142,12 +137,6 @@ async def _apagar(message: discord.Message) -> None:
 
 async def tratar(bot, message: discord.Message, achados: list[str]) -> None:
     guild, member, canal = message.guild, message.author, message.channel
-    chave = (guild.id, member.id)
-    agora = time.monotonic()
-    if agora - ULTIMO.get(chave, -999.0) < INTERVALO:
-        await _apagar(message)  # rajada de mensagens: só apaga, não conta outro aviso
-        return
-    ULTIMO[chave] = agora
 
     # contagem (sem await entre ler e gravar, assim nunca conta duas vezes)
     dados = bot.store.guild(guild.id).setdefault("xingamentos", {})

@@ -61,6 +61,7 @@ git push -u origin main
 | **Cores** | 30 cargos de cor (nomes discretos `◦ Vermelho`…). Dois menus + botão de remover. Só **uma** cor por vez |
 | **Clans** | Botão → formulário em 2 etapas (o Discord limita modais a 5 campos) → vai para `aprovacoes` → **Aprovar/Recusar** → publica em `clans-anuncios` com botão para entrar no Discord do clan e dá o cargo **Clan Lider** |
 | **Parcerias** | Mesmo fluxo, com cargo **Parceiro** |
+| **Filtro de xingamentos** | Cada mensagem com xingamento conta imediatamente; os dois primeiros avisos são registrados e o terceiro aplica mute de 1 hora. O filtro não atua em `🔞 | Conversa liberada` |
 | **Anti-spam** | Flood (6 msgs/6s), mensagens repetidas, 5+ menções e convites de outros servidores → apaga e silencia 10 min. Staff é ignorada |
 | **Logs** | Entradas, saídas, expulsões, banimentos, verificações, aprovações, anti-spam, cargos/canais apagados → `logs-admin` |
 | **Booster** | Quem dá boost no servidor recebe o cargo **Booster** automaticamente |
