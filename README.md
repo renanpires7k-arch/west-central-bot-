@@ -65,6 +65,7 @@ git push -u origin main
 | **Anti-spam** | Flood (6 msgs/6s), mensagens repetidas, 5+ menções e convites de outros servidores → apaga e silencia 10 min. Staff é ignorada |
 | **Logs** | Entradas, saídas, expulsões, banimentos, verificações, aprovações, anti-spam, cargos/canais apagados → `logs-admin` |
 | **Booster** | Quem dá boost no servidor recebe o cargo **Booster** automaticamente |
+| **Ranking de convites** | O painel mostra o top 5 por entradas atribuídas a convites; o histórico fica salvo no volume de dados |
 
 ### Comandos (opcionais)
 - `/painel` — abre um painel privado com as ferramentas administrativas: avisos de xingamento, reset de verificação, clans, setup/status, anúncios, notícias e mensagens do bot.

@@ -42,6 +42,42 @@ async def _foto(guild: discord.Guild) -> dict:
     }
 
 
+def _iniciar_ranking(bot, guild_id: int, snapshot: dict) -> None:
+    dados = bot.store.guild(guild_id)
+    if "invite_counts" in dados:
+        return
+
+    solicitantes = _ler()
+    contagem: dict[str, int] = {}
+    for codigo, (usos, _, autor) in snapshot.items():
+        autor = solicitantes.get(codigo) or autor
+        if not autor or (bot.user and autor == bot.user.id):
+            continue
+        chave = str(autor)
+        contagem[chave] = contagem.get(chave, 0) + max(0, int(usos))
+    dados["invite_counts"] = contagem
+    bot.store.save()
+
+
+def _registrar_entrada(bot, guild_id: int, autor_id: int) -> None:
+    if bot.user and autor_id == bot.user.id:
+        return
+    contagem = bot.store.guild(guild_id).setdefault("invite_counts", {})
+    chave = str(autor_id)
+    contagem[chave] = max(0, int(contagem.get(chave, 0))) + 1
+    bot.store.save()
+
+
+def top_convidadores(bot, guild_id: int, limite: int = 5) -> list[tuple[int, int]]:
+    contagem = bot.store.guild(guild_id).get("invite_counts", {})
+    ranking = [
+        (int(autor_id), int(total))
+        for autor_id, total in contagem.items()
+        if int(total) > 0
+    ]
+    return sorted(ranking, key=lambda item: (-item[1], item[0]))[:limite]
+
+
 @app_commands.command(name="convite", description="Gera o seu link de convite do servidor.")
 @app_commands.guild_only()
 async def convite(interaction: discord.Interaction):
@@ -74,7 +110,9 @@ def instalar(bot) -> None:
         for guild in bot.guilds:
             if bot.is_target(guild):
                 try:
-                    _usos[guild.id] = await _foto(guild)
+                    snapshot = await _foto(guild)
+                    _usos[guild.id] = snapshot
+                    _iniciar_ranking(bot, guild.id, snapshot)
                 except discord.HTTPException as exc:
                     log.warning("Sem acesso aos convites (dê Gerenciar Servidor ao bot): %s", exc)
 
@@ -104,6 +142,8 @@ def instalar(bot) -> None:
                     autor = _ler().get(codigo) or (agora.get(codigo) or antes[codigo])[2]
             if agora is not None:
                 _usos[guild.id] = agora
+        if autor:
+            _registrar_entrada(bot, guild.id, autor)
         canal = get_channel(bot, guild, "boas-vindas")
         if canal is None:
             return

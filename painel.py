@@ -7,6 +7,7 @@ import logging
 import discord
 from discord import app_commands, ui
 
+import convites
 import xingamentos
 from data import (
     CATEGORIES, COLOR_KEYS, GOLD, GREEN, GENDER_KEYS, ROLE_NAMES,
@@ -24,7 +25,8 @@ def _main_embed() -> discord.Embed:
         "**Moderação:** consultar e remover avisos; resetar verificações.\n"
         "**Servidor:** executar setup e conferir o status.\n"
         "**Clans:** remover um clan da lista.\n"
-        "**Publicações:** anúncios, notícias e mensagens do bot.\n\n"
+        "**Publicações:** anúncios, notícias e mensagens do bot.\n"
+        "**Convites:** ver o top 5 de quem mais trouxe pessoas.\n\n"
         "O comando `/convite` continua disponível separadamente.",
         color=GOLD,
         footer="WEST CENTRAL • Painel privado",
@@ -108,6 +110,24 @@ class PanelView(ui.View):
             view=PublicationsView(),
         )
 
+    @ui.button(label="Top convites", emoji="📈", row=1)
+    async def invite_top(self, interaction: discord.Interaction, button: ui.Button):
+        ranking = convites.top_convidadores(interaction.client, interaction.guild.id)
+        if ranking:
+            medals = ("🥇", "🥈", "🥉", "4️⃣", "5️⃣")
+            lines = [
+                f"{medals[index]} <@{user_id}> — **{total}** pessoa(s)"
+                for index, (user_id, total) in enumerate(ranking)
+            ]
+            description = "\n".join(lines)
+        else:
+            description = "Ainda não há convites identificados para mostrar."
+        description += "\n\nConta os usos disponíveis dos convites ativos e novas entradas identificadas pelo bot."
+        await interaction.response.edit_message(
+            embed=make_embed("🏆 TOP 5 CONVIDADORES", description, color=GOLD),
+            view=InviteRankingView(),
+        )
+
 
 class BackButton(ui.Button):
     def __init__(self):
@@ -115,6 +135,12 @@ class BackButton(ui.Button):
 
     async def callback(self, interaction: discord.Interaction):
         await interaction.response.edit_message(embed=_main_embed(), view=PanelView())
+
+
+class InviteRankingView(ui.View):
+    def __init__(self):
+        super().__init__(timeout=900)
+        self.add_item(BackButton())
 
 
 class WarningsSelect(ui.Select):
