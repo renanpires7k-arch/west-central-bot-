@@ -14,6 +14,7 @@ from dotenv import load_dotenv
 
 import cargos_clan
 import convites
+import guerra
 import protecao
 from antispam import AntiSpam
 from data import BROWN, CATEGORIES, COLOR_KEYS, GENDER_KEYS, GOLD, GREEN, RED, ROLE_NAMES, SEP
@@ -83,6 +84,7 @@ class WestBot(commands.Bot):
         protecao.instalar(self)
         cargos_clan.instalar(self)
         convites.instalar(self)
+        guerra.instalar(self)
 
         async def so_dono(interaction: discord.Interaction) -> bool:
             if interaction.command and interaction.command.qualified_name == "convite":
