@@ -13,6 +13,7 @@ from discord.ext import commands
 from dotenv import load_dotenv
 
 import cargos_clan
+import convites
 import protecao
 from antispam import AntiSpam
 from data import BROWN, CATEGORIES, COLOR_KEYS, GENDER_KEYS, GOLD, GREEN, RED, ROLE_NAMES, SEP
@@ -25,7 +26,7 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger("west")
 
-# True = comandos registrados. Só o OWNER_ID consegue usar.
+# True = comandos registrados. Só o OWNER_ID consegue usar (menos o /convite).
 COMANDOS_VISIVEIS = True
 
 # Canais extras criados além dos definidos em data.py: (nome-base, emoji)
@@ -81,8 +82,11 @@ class WestBot(commands.Bot):
         self.tree.add_command(WestGroup())
         protecao.instalar(self)
         cargos_clan.instalar(self)
+        convites.instalar(self)
 
         async def so_dono(interaction: discord.Interaction) -> bool:
+            if interaction.command and interaction.command.qualified_name == "convite":
+                return True  # liberado para todos
             return interaction.user.id == int(os.getenv("OWNER_ID") or 0)
 
         self.tree.interaction_check = so_dono
