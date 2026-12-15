@@ -179,7 +179,6 @@ CATEGORIES = [
         "kind": "member_ro",
         "channels": [
             ("registrar-clan", "📝", "member_ro", "Registre o seu clan na WEST CENTRAL."),
-            ("parceria-clan", "🤝", "member_ro", "Peça uma parceria com a WEST CENTRAL."),
             ("clans-anuncios", "📣", "member_ro", "Clans e parcerias aprovados."),
             ("lista-de-clans", "📋", "member_ro", "Lista de todos os clans registrados."),
             ("guerra-de-clãs", "⚔", "member_ro", "Anúncio de guerras entre clans. Líderes usam o botão do bot."),
