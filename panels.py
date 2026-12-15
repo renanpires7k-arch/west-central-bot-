@@ -35,8 +35,8 @@ def build_verify(bot, guild):
         f"Para entrar na cidade e liberar todos os canais:\n\n"
         f"**1.** Leia as regras em {_mention(bot, guild, 'regras-west')}\n"
         f"**2.** Clique no botão **VERIFICAR-SE** logo abaixo\n"
-        f"**3.** Diga **como quer ser chamado**: esse será o seu apelido\n"
-        f"**4.** Se já faz parte de um clan do servidor, escolha a **sigla** dele e seu apelido fica `SIGLA | Nome`\n"
+        f"**3.** Informe **como quer ser chamado** e, se tiver, a **sigla do seu clan**\n"
+        f"**4.** Seu apelido será atualizado automaticamente (`SIGLA | Nome` quando houver sigla)\n"
         f"**5.** Escolha seus cargos e a cor do seu nome\n\n{LINE}",
         color=GOLD, footer=footer_for("Verificação"),
     )
@@ -71,7 +71,7 @@ def build_clan(bot, guild):
         "🏰 REGISTRO DE CLANS",
         f"{LINE}\nTem um clan no Westbound? Registre-o na **WEST CENTRAL**!\n\n"
         "Clique em **REGISTRAR MEU CLAN** e preencha o formulário (2 etapas):\n"
-        "• Nome e sigla (1 a 5 letras)\n• Nick do líder e do co-líder\n• Descrição e vantagens do clan\n• Convite do servidor Discord\n\n"
+        "• Nome e sigla (1 a 5 letras)\n• Nick do líder e do co-líder\n• Descrição e vantagens do clan\n\n"
         f"A administração vai analisar. Se aprovado, seu clan será divulgado em {_mention(bot, guild, 'clans-anuncios')} "
         f"e você recebe o cargo **Clan Lider**.\n{LINE}",
         color=GOLD, footer=footer_for("Registro de Clans"),
@@ -83,7 +83,7 @@ def build_partner(bot, guild):
     embed = make_embed(
         "🤝 PARCERIAS",
         f"{LINE}\nQuer ser parceiro da **WEST CENTRAL**?\n\n"
-        "Clique em **COMEÇAR PARCERIA** e informe os dados do seu clan e o convite do seu Discord.\n\n"
+        "Clique em **COMEÇAR PARCERIA** e informe os dados do seu clan.\n\n"
         f"Se a parceria for aprovada, ela será divulgada em {_mention(bot, guild, 'clans-anuncios')} "
         f"e você recebe o cargo **Parceiro**.\n{LINE}",
         color=BEIGE, footer=footer_for("Parcerias"),
@@ -91,7 +91,6 @@ def build_partner(bot, guild):
     return embed, PartnerView()
 
 
-# (canal, rótulo no rodapé, função construtora) — em ordem de publicação
 PANELS = [
     ("regras-west", "Regras", build_rules),
     ("verificar-se", "Verificação", build_verify),
