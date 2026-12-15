@@ -16,6 +16,7 @@ import cargos_clan
 import convites
 import guerra
 import protecao
+import xingamentos
 from antispam import AntiSpam
 from data import BROWN, CATEGORIES, COLOR_KEYS, GENDER_KEYS, GOLD, GREEN, RED, ROLE_NAMES, SEP
 from helpers import get_channel, get_role, is_approver, log_action, make_embed, remove_clan
@@ -85,6 +86,7 @@ class WestBot(commands.Bot):
         cargos_clan.instalar(self)
         convites.instalar(self)
         guerra.instalar(self)
+        xingamentos.instalar(self)
 
         async def so_dono(interaction: discord.Interaction) -> bool:
             if interaction.command and interaction.command.qualified_name == "convite":
