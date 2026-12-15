@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Iterable, Optional
 
 import discord
@@ -89,3 +90,82 @@ async def log_action(
         )
     except discord.HTTPException as exc:
         log.warning("Não consegui escrever no logs-admin: %s", exc)
+
+
+# ── Apelidos (SIGLA | Nome) e lista de clans ─────────────────────────────────
+LISTA_RE = re.compile(r"^(⚜|🤝) \*\*\[([^\]]{1,5})\] (.+?)\*\*")
+PREFIX_RE = re.compile(r"^[^\s|]{1,5} \| ")
+INVITE_TEXT = re.compile(r"discord\.gg|discord(?:app)?\.com/invite", re.IGNORECASE)
+
+
+def clean_name(text: str) -> str:
+    """Limpa o nome digitado na verificação. Devolve '' se for inválido."""
+    text = text.replace("|", " ")  # impede fingir o formato "SIGLA | Nome"
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) < 2 or INVITE_TEXT.search(text):
+        return ""
+    return text[:24]
+
+
+def strip_prefix(name: str) -> str:
+    return PREFIX_RE.sub("", name).strip()
+
+
+def make_nick(sigla: Optional[str], nome: str) -> str:
+    nome = nome.strip()
+    if not sigla:
+        return nome[:32]
+    return f"{sigla} | {nome}"[:32]  # o Discord limita apelidos a 32 caracteres
+
+
+async def set_nick(member: discord.Member, sigla: Optional[str], nome: Optional[str] = None) -> tuple[bool, str]:
+    """Define o apelido como 'SIGLA | Nome'. Sem nome, usa o apelido atual sem o prefixo antigo."""
+    base = nome if nome is not None else strip_prefix(member.display_name)
+    nick = make_nick(sigla, base or member.name)
+    try:
+        await member.edit(nick=nick, reason="Apelido padrão — WEST CENTRAL")
+        return True, nick
+    except discord.HTTPException:  # dono do servidor ou cargo acima do bot
+        return False, nick
+
+
+async def list_clans(bot, guild: discord.Guild) -> dict:
+    """Clans e parceiros disponíveis {SIGLA: {nome, tipo, uid}}. Se a memória estiver vazia, reconstrói pelo canal lista-de-clans."""
+    clans = bot.store.guild(guild.id)["clans"]
+    if not clans:
+        canal = get_channel(bot, guild, "lista-de-clans")
+        if canal is not None:
+            try:
+                async for m in canal.history(limit=200):
+                    mt = LISTA_RE.match(m.content) if m.author.id == bot.user.id else None
+                    if mt:
+                        clans.setdefault(mt.group(2).upper(), {
+                            "nome": mt.group(3), "tipo": "partner" if mt.group(1) == "🤝" else "clan", "uid": 0})
+            except discord.HTTPException:
+                pass
+            if clans:
+                bot.store.save()
+    return dict(clans)
+
+
+def register_clan(bot, guild: discord.Guild, sigla: str, nome: str, tipo: str, uid: int) -> None:
+    bot.store.guild(guild.id)["clans"][sigla.upper()] = {"nome": nome, "tipo": tipo, "uid": uid}
+    bot.store.save()
+
+
+async def remove_clan(bot, guild: discord.Guild, sigla: str) -> bool:
+    """Tira o clan das opções e apaga a linha dele no lista-de-clans."""
+    sigla = sigla.strip().upper()
+    existia = bot.store.guild(guild.id)["clans"].pop(sigla, None) is not None
+    bot.store.save()
+    canal = get_channel(bot, guild, "lista-de-clans")
+    if canal is not None:
+        try:
+            async for m in canal.history(limit=200):
+                mt = LISTA_RE.match(m.content) if m.author.id == bot.user.id else None
+                if mt and mt.group(2).upper() == sigla:
+                    await m.delete()
+                    existia = True
+        except discord.HTTPException:
+            pass
+    return existia
