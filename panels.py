@@ -1,11 +1,14 @@
 """Mensagens iniciais (painéis) que o bot publica sozinho nos canais certos."""
 from __future__ import annotations
 
+import os
 import discord
 
 from data import BEIGE, BROWN, COLORS, FOOTER, GOLD, LINE, RULES
 from helpers import get_channel, make_embed
 from views import ClanRegisterView, ColorView, PartnerView, RolesView, VerifyView
+
+ORANGE = 0xE67E22
 
 
 def footer_for(label: str) -> str:
@@ -91,6 +94,43 @@ def build_partner(bot, guild):
     return embed, PartnerView()
 
 
+def build_mobile_opt(bot, guild):
+    embed = make_embed(
+        "📱・OTIMIZAÇÃO MOBILE | WESTBOUND",
+        f"{LINE}\n"
+        "⚙️ **COMO OTIMIZAR SEU WESTBOUND NO MOBILE**\n\n"
+        "Siga o tutorial abaixo para aumentar o FPS, reduzir travamentos e deixar o jogo mais fluido:\n\n"
+        "**1️⃣ — ENTRE NAS CONFIGURAÇÕES**\n"
+        "Abra o Westbound e toque em **Settings** no menu lateral, conforme mostrado na primeira imagem.\n\n"
+        "**2️⃣ — AJUSTE AS OPÇÕES GRÁFICAS**\n"
+        "Na janela de **Settings**, deixe as opções exatamente como na segunda imagem:\n"
+        "• **Sun Shadows:** `Off`\n"
+        "• **Light Shadows:** `Off`\n"
+        "• **Simple Materials:** `On`\n\n"
+        "**3️⃣ — PRONTO!**\n"
+        "Feche o menu no **X**, volte ao jogo e aproveite o desempenho melhorado.\n"
+        f"{LINE}",
+        color=ORANGE,
+        footer="🌵 WEST CENTRAL ・ Dicas e técnicas de Westbound.",
+    )
+    return embed, None
+
+
+def get_panel_files(canal_base: str) -> list[discord.File]:
+    """Anexa as imagens do tutorial mobile na ordem correta (menu -> configurações)."""
+    if canal_base != "otimizacao-mobile":
+        return []
+    paths = [
+        ("assets/mobile_menu.png", "1_settings_menu.png"),
+        ("assets/mobile_settings.png", "2_settings_opcoes.png"),
+    ]
+    files = []
+    for path, filename in paths:
+        if os.path.isfile(path):
+            files.append(discord.File(path, filename=filename))
+    return files
+
+
 PANELS = [
     ("regras-west", "Regras", build_rules),
     ("verificar-se", "Verificação", build_verify),
@@ -98,4 +138,5 @@ PANELS = [
     ("escolher-cor", "Cores", build_colors),
     ("registrar-clan", "Registro de Clans", build_clan),
     ("parceria-clan", "Parcerias", build_partner),
+    ("otimizacao-mobile", "Otimização Mobile", build_mobile_opt),
 ]
