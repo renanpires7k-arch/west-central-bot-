@@ -129,9 +129,9 @@ class WestBot(commands.Bot):
         self._booted = True
         if COMANDOS_VISIVEIS:
             try:
-                await self.tree.sync()
+                await self.http.bulk_upsert_global_commands(self.application_id, [])
             except discord.HTTPException as exc:
-                log.warning("Falha ao sincronizar comandos globais: %s", exc)
+                log.warning("Falha ao limpar comandos globais duplicados: %s", exc)
         for guild in self.guilds:
             self.spawn(self.boot_guild(guild))
 
