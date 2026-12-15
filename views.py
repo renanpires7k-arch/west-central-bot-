@@ -590,6 +590,3 @@ class ReviewView(ui.View):
         if not is_approver(interaction.client, interaction.user):
             return await reply(interaction, embed=error_embed("Apenas Moderador, Administrador ou Pires podem recusar."))
         await interaction.response.send_modal(RejectModal(interaction.message))
-
-
-Depois de salvar o `views.py` limpo, reinicie o bot no Railway e o erro some.
