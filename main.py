@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 import cargos_clan
 import convites
 import guerra
+import painel
 import protecao
 import xingamentos
 from antispam import AntiSpam
@@ -28,7 +29,7 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger("west")
 
-# True = comandos registrados. Só o OWNER_ID consegue usar (menos o /convite).
+# True = painel administrativo e /convite registrados no Discord.
 COMANDOS_VISIVEIS = True
 
 # Canais extras criados além dos definidos em data.py: (nome-base, emoji)
@@ -81,7 +82,7 @@ class WestBot(commands.Bot):
         # Views persistentes: os botões continuam funcionando depois de reiniciar o bot.
         for view in (VerifyView(), RolesView(), ColorView(), ClanRegisterView(), PartnerView(), ReviewView()):
             self.add_view(view)
-        self.tree.add_command(WestGroup())
+        painel.instalar(self)
         protecao.instalar(self)
         cargos_clan.instalar(self)
         convites.instalar(self)
@@ -126,6 +127,11 @@ class WestBot(commands.Bot):
         if self._booted:
             return
         self._booted = True
+        if COMANDOS_VISIVEIS:
+            try:
+                await self.tree.sync()
+            except discord.HTTPException as exc:
+                log.warning("Falha ao sincronizar comandos globais: %s", exc)
         for guild in self.guilds:
             self.spawn(self.boot_guild(guild))
 
@@ -444,7 +450,6 @@ ANUNCIOS = {
 }
 
 
-@bot.tree.command(name="anunciar", description="Publica um anúncio marcando quem ativou essa notificação.")
 @app_commands.describe(tipo="Tipo de anúncio", titulo="Título", texto="Texto do anúncio")
 @app_commands.choices(tipo=[
     app_commands.Choice(name="Atualização do Westbound", value="westbound"),
@@ -466,7 +471,6 @@ async def anunciar(interaction: discord.Interaction, tipo: app_commands.Choice[s
     await log_action(bot, interaction.guild, "📣 Anúncio publicado", f"{interaction.user.mention} publicou **{titulo}** em {canal.mention}.")
 
 
-@bot.tree.command(name="noticia", description="Publica uma notícia no canal de notícias.")
 @app_commands.describe(titulo="Título", conteudo="Texto da notícia (use \\n para pular linha)", imagem="Imagem (opcional)")
 @app_commands.guild_only()
 @app_commands.default_permissions(administrator=True)

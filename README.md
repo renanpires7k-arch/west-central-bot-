@@ -66,9 +66,9 @@ git push -u origin main
 | **Booster** | Quem dá boost no servidor recebe o cargo **Booster** automaticamente |
 
 ### Comandos (opcionais)
-- `/west setup` — recria o que estiver faltando. Com `atualizar_mensagens: True` reedita os painéis.
-- `/west status` — mostra o que está configurado.
-- `/anunciar` — Moderador+ publica um anúncio marcando quem ativou aquela notificação.
+- `/painel` — abre um painel privado com as ferramentas administrativas: avisos de xingamento, reset de verificação, clans, setup/status, anúncios, notícias e mensagens do bot.
+- `/convite` — gera seu link pessoal de convite; continua disponível para todos.
+- O painel administrativo segue a restrição atual do bot: somente `OWNER_ID` pode abri-lo.
 
 ## 5) Detalhes que você deve saber
 
@@ -83,6 +83,6 @@ git push -u origin main
 | Sintoma | Solução |
 |---|---|
 | `PrivilegedIntentsRequired` nos logs | Ative as duas intents no Developer Portal (passo 1.3) |
-| Cargos criados fora de ordem / "sem permissão" | Suba o cargo do bot para o topo e rode `/west setup` |
+| Cargos criados fora de ordem / "sem permissão" | Suba o cargo do bot para o topo e use **Painel → Servidor → Executar setup** |
 | Botão não responde logo após reiniciar | Aguarde alguns segundos, o bot ainda está conectando |
 | Formulário de clan não chega ao solicitante | O membro precisa permitir mensagens privadas do servidor |

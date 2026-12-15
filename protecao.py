@@ -9,7 +9,6 @@ import time
 from datetime import timedelta
 
 import discord
-from discord import app_commands
 from discord.ext import tasks
 
 from helpers import is_approver, log_action
@@ -122,18 +121,6 @@ async def revisar_bans(bot):
     _salvar_bans(restantes)
 
 
-@app_commands.command(name="bot", description="Faz o bot mandar uma mensagem neste canal.")
-@app_commands.describe(mensagem="Texto que o bot vai enviar")
-@app_commands.guild_only()
-@app_commands.default_permissions(administrator=True)
-async def falar(interaction: discord.Interaction, mensagem: str):
-    if not interaction.user.guild_permissions.administrator:
-        return await interaction.response.send_message("Apenas administradores.", ephemeral=True)
-    await interaction.response.defer(ephemeral=True)
-    await interaction.channel.send(mensagem, allowed_mentions=discord.AllowedMentions.none())
-    await interaction.followup.send("✅ Enviado.", ephemeral=True)
-
-
 def instalar(bot) -> None:
     """Liga tudo. Chamar dentro do setup_hook."""
 
@@ -193,8 +180,6 @@ def instalar(bot) -> None:
     bot.add_dynamic_items(BotaoPunir)
     bot.add_listener(vigiar_spam, "on_message")
     bot.add_listener(vigiar_canais, "on_guild_channel_create")
-    bot.tree.add_command(falar)
-
     @revisar_bans.before_loop
     async def esperar():
         await bot.wait_until_ready()
