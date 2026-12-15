@@ -225,6 +225,3 @@ def instalar(bot) -> None:
 
     bot.add_listener(filtro, "on_message")
     log.info("Filtro de xingamentos: módulo ativo (%s palavras)", len(_TERMOS))
-```[cite: 2]
-
-<FollowUp label="Quer que eu adicione também o comando no main.py?" query="Sim, adicione o comando /west remover_xingamento no main.py chamando as novas funções do xingamentos.py."/>
