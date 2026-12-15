@@ -140,6 +140,35 @@ async def _old_panels(bot, guild, channel: discord.TextChannel, label: str, roda
     return list(antigos.values())
 
 
+def _botoes(linhas) -> list:
+    """Resume botões e menus, para comparar o painel publicado com o novo."""
+    itens = []
+    for linha in linhas:
+        for c in linha.get("components", []):
+            itens.append((
+                c.get("custom_id"), c.get("label"), c.get("placeholder"),
+                [(o["value"], o["label"]) for o in c.get("options", [])],
+            ))
+    return itens
+
+
+def _igual(msg: discord.Message, embed: discord.Embed, view, arquivos) -> bool:
+    antigo = msg.embeds[0]
+
+    def resumo(e: discord.Embed):
+        return (
+            (e.title or "").strip(), (e.description or "").strip(), e.footer.text,
+            e.colour.value if e.colour else None,
+            [(f.name, f.value) for f in e.fields],
+        )
+
+    return (
+        resumo(antigo) == resumo(embed)
+        and _botoes(c.to_dict() for c in msg.components) == _botoes(view.to_components() if view else [])
+        and sorted(a.filename for a in msg.attachments) == sorted(f.filename for f in arquivos)
+    )
+
+
 async def ensure_panels(bot, guild: discord.Guild, report: list[str]) -> None:
     publicados = 0
     for base, label, builder in PANELS:
@@ -149,10 +178,16 @@ async def ensure_panels(bot, guild: discord.Guild, report: list[str]) -> None:
             continue
         embed, view = builder(bot, guild)
         antigos = await _old_panels(bot, guild, canal, label, embed.footer.text)
+        arquivos = get_panel_files(base)
+        atual = next((m for m in antigos if m.embeds and _igual(m, embed, view, arquivos)), None)
+        if atual is not None:  # nada mudou: deixa a mensagem como está
+            for arquivo in arquivos:
+                arquivo.close()
+            bot.store.guild(guild.id)["messages"][label] = atual.id
+            continue
         kwargs = {"embed": embed}
         if view is not None:
             kwargs["view"] = view
-        arquivos = get_panel_files(base)
         if arquivos:
             kwargs["files"] = arquivos
         # envia o novo primeiro: se o envio falhar, o antigo continua lá
@@ -165,6 +200,7 @@ async def ensure_panels(bot, guild: discord.Guild, report: list[str]) -> None:
                 await antigo.delete()
             except discord.HTTPException as exc:
                 log.warning("Não consegui apagar o painel antigo em %s: %s", canal.name, exc)
+    bot.store.save()
     if publicados:
         report.append(f"📨 {publicados} painel(is) publicado(s)")
 
