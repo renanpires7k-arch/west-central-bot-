@@ -105,10 +105,8 @@ class WestBot(commands.Bot):
         if not self.is_target(guild):
             return
         try:
-            if COMANDOS_VISIVEIS:
-                self.tree.copy_global_to(guild=guild)
-            else:
-                self.tree.clear_commands(guild=guild)
+            self.tree.clear_commands(guild=guild)
+            if not COMANDOS_VISIVEIS:
                 await self.http.bulk_upsert_global_commands(self.application_id, [])
             await self.tree.sync(guild=guild)
         except discord.HTTPException as exc:
@@ -129,9 +127,9 @@ class WestBot(commands.Bot):
         self._booted = True
         if COMANDOS_VISIVEIS:
             try:
-                await self.http.bulk_upsert_global_commands(self.application_id, [])
+                await self.tree.sync()
             except discord.HTTPException as exc:
-                log.warning("Falha ao limpar comandos globais duplicados: %s", exc)
+                log.warning("Falha ao sincronizar comandos globais: %s", exc)
         for guild in self.guilds:
             self.spawn(self.boot_guild(guild))
 
