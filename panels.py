@@ -121,8 +121,8 @@ def get_panel_files(canal_base: str) -> list[discord.File]:
     if canal_base != "otimizacao-mobile":
         return []
     paths = [
-        ("assets/mobile_menu.png", "1_settings_menu.png"),
-        ("assets/mobile_settings.png", "2_settings_opcoes.png"),
+        ("assetsmobile_menu.png", "1_settings_menu.png"),
+        ("assetsmobile_settings.png", "2_settings_opcoes.png"),
     ]
     files = []
     for path, filename in paths:
