@@ -30,6 +30,7 @@ from helpers import get_channel, get_role, log_action, make_embed
 log = logging.getLogger("west")
 
 CANAL = "guerra-de-clãs"
+CANAL_RESULTADOS = "resultados-da-guerra"
 TZ = ZoneInfo(os.getenv("TZ_NAME") or "America/Sao_Paulo")
 PANEL_FOOTER = "WEST CENTRAL • Painel de Guerra"
 REF_RE = re.compile(r"ref (\d+)\.(\d+)\.(\d+)\.([AWC])$")  # líder.início.fim.estado
@@ -121,7 +122,8 @@ def panel_embed() -> discord.Embed:
         "• o nome do seu clan e do clan adversário\n"
         "• a hora de início e a hora de término\n\n"
         "Quando a guerra terminar, o bot manda uma **mensagem privada** para você perguntar o **placar**, "
-        "**quem ganhou** e uma **observação**. Deixe suas mensagens privadas liberadas.\n\n"
+        "**quem ganhou** e uma **observação**. O resultado é publicado em **#resultados-da-guerra**. "
+        "Deixe suas mensagens privadas liberadas.\n\n"
         "*Este canal é só leitura: use apenas o botão.*",
         color=GOLD, footer=PANEL_FOOTER,
     )
@@ -315,13 +317,19 @@ class WarResultModal(ui.Modal, title="Resultado da guerra"):
             obs = self.obs.value.strip()
 
             campos = [("📊 Placar", self.placar.value.strip(), True), ("🏆 Vencedor", v, True),
-                      ("📣 Registrado por", f"<@{ref[0]}>", True)]
+                      ("📣 Registrado por", f"<@{ref[0]}>", True),
+                      ("🕒 Guerra", f"<t:{ref[1]}:f> → <t:{ref[2]}:t>", False),
+                      ("⚔ Anúncio", f"[Ver anúncio]({ann.jump_url})", True)]
             if obs:
                 campos.append(("📝 Observação", obs, False))
             resultado = make_embed("🏁 RESULTADO DA GUERRA", f"**{clan}**  ⚔  **{rival}**", color=GREEN,
                                    footer="WEST CENTRAL • Resultado", fields=campos)
-            await ann.reply(embed=resultado, mention_author=False, allowed_mentions=NO_MENTIONS)
-            await set_state(ann, "C", [("📊 Resultado", f"{self.placar.value.strip()} • Vencedor: {v}", False)])
+            destino = get_channel(interaction.client, ann.guild, CANAL_RESULTADOS)
+            if destino is not None:
+                res_msg = await destino.send(embed=resultado, allowed_mentions=NO_MENTIONS)
+            else:  # canal de resultados ainda não existe: responde no próprio anúncio
+                res_msg = await ann.reply(embed=resultado, mention_author=False, allowed_mentions=NO_MENTIONS)
+            await set_state(ann, "C", [("📊 Resultado", f"{self.placar.value.strip()} • Vencedor: {v}\n[Ver resultado completo]({res_msg.jump_url})", False)])
 
             if interaction.message is not None:  # tira o botão da DM
                 try:
@@ -329,7 +337,7 @@ class WarResultModal(ui.Modal, title="Resultado da guerra"):
                 except discord.HTTPException:
                     pass
             await interaction.followup.send(embed=make_embed(
-                "✅ Resultado registrado!", f"Publicado em {ann.channel.mention}. Obrigado!", color=GREEN), ephemeral=True)
+                "✅ Resultado registrado!", f"Publicado em {res_msg.channel.mention}. Obrigado!", color=GREEN), ephemeral=True)
             await log_action(interaction.client, ann.guild, "🏁 Resultado de guerra",
                              f"**{clan}** x **{rival}** — placar **{self.placar.value.strip()}**, vencedor **{v}**.\n{ann.jump_url}")
             try:
