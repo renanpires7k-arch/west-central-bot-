@@ -274,7 +274,7 @@ class WestGroup(app_commands.Group):
             keys_para_remover.update(GENDER_KEYS)
             keys_para_remover.update(COLOR_KEYS)
             keys_para_remover.update({
-                "homossexual", "bissexual", "pansexual", "assexual",
+                "heterossexual", "homossexual", "bissexual", "pansexual", "assexual",
                 "notif_westbound", "notif_servidor", "notif_avisos",
             })
 
