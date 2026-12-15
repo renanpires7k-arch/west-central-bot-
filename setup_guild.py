@@ -123,47 +123,47 @@ async def ensure_channels(bot, guild: discord.Guild, roles: dict, report: list[s
 
 
 # ── Painéis (mensagens iniciais) ─────────────────────────────────────────────
-async def _find_panel(bot, guild, channel: discord.TextChannel, label: str):
-    """Procura o painel já publicado (pelo id salvo ou pelo rodapé) para nunca duplicar."""
+async def _old_panels(bot, guild, channel: discord.TextChannel, label: str, rodape: str) -> list[discord.Message]:
+    """Acha os painéis antigos DO BOT (pelo id salvo ou pelo rodapé)."""
     saved = bot.store.guild(guild.id)["messages"].get(label)
+    antigos = {}
     if saved:
         try:
-            return await channel.fetch_message(saved)
+            msg = await channel.fetch_message(saved)
+            antigos[msg.id] = msg
         except discord.NotFound:
             pass
-    alvo = footer_for(label)
+    alvos = {rodape, footer_for(label)}
     async for msg in channel.history(limit=100):
-        if msg.author.id == bot.user.id and msg.embeds and msg.embeds[0].footer and msg.embeds[0].footer.text == alvo:
-            return msg
-    return None
+        if msg.author.id == bot.user.id and msg.embeds and msg.embeds[0].footer.text in alvos:
+            antigos[msg.id] = msg
+    return list(antigos.values())
 
 
-async def ensure_panels(bot, guild: discord.Guild, refresh: bool, report: list[str]) -> None:
-    publicados = atualizados = 0
+async def ensure_panels(bot, guild: discord.Guild, report: list[str]) -> None:
+    publicados = 0
     for base, label, builder in PANELS:
         canal = get_channel(bot, guild, base)
         if canal is None:
             report.append(f"⚠️ Canal `{base}` não encontrado — painel **{label}** não publicado")
             continue
         embed, view = builder(bot, guild)
-        existente = await _find_panel(bot, guild, canal, label)
-        if existente is None:
-            kwargs = {"embed": embed}
-            if view is not None:
-                kwargs["view"] = view
-            msg = await canal.send(**kwargs)
-            publicados += 1
-        else:
-            msg = existente
-            if refresh:
-                await existente.edit(embed=embed, view=view)
-                atualizados += 1
+        antigos = await _old_panels(bot, guild, canal, label, embed.footer.text)
+        kwargs = {"embed": embed}
+        if view is not None:
+            kwargs["view"] = view
+        # envia o novo primeiro: se o envio falhar, o antigo continua lá
+        msg = await canal.send(**kwargs)
+        publicados += 1
         bot.store.guild(guild.id)["messages"][label] = msg.id
-    bot.store.save()
+        bot.store.save()
+        for antigo in antigos:
+            try:
+                await antigo.delete()
+            except discord.HTTPException as exc:
+                log.warning("Não consegui apagar o painel antigo em %s: %s", canal.name, exc)
     if publicados:
         report.append(f"📨 {publicados} painel(is) publicado(s)")
-    if atualizados:
-        report.append(f"🔄 {atualizados} painel(is) atualizado(s)")
 
 
 # ── Orquestrador ─────────────────────────────────────────────────────────────
@@ -175,10 +175,10 @@ async def run_setup(bot, guild: discord.Guild, refresh: bool = False) -> list[st
         primeira_vez = not bot.store.guild(guild.id)["setup_done"]
         roles = await ensure_roles(bot, guild, report)
         await ensure_channels(bot, guild, roles, report)
-        await ensure_panels(bot, guild, refresh, report)
+        await ensure_panels(bot, guild, report)
         bot.store.guild(guild.id)["setup_done"] = True
         bot.store.save()
-        if primeira_vez or any(not r.startswith("⚠️") for r in report):
+        if primeira_vez or any(not r.startswith(("⚠️", "📨")) for r in report):
             await log_action(
                 bot, guild,
                 "🤠 Configuração inicial concluída" if primeira_vez else "🔧 Configuração verificada",
