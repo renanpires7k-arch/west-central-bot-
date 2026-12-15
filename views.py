@@ -20,10 +20,6 @@ from helpers import (
 
 log = logging.getLogger("west")
 
-INVITE_RE = re.compile(
-    r"^(?:https?://)?(?:www\.)?(?:discord\.gg|discord(?:app)?\.com/invite)/([A-Za-z0-9-]{2,32})/?$",
-    re.IGNORECASE,
-)
 COOLDOWNS: dict[tuple[str, int], float] = {}
 PROCESSING: set[int] = set()  # mensagens de aprovação sendo processadas agora
 
@@ -41,9 +37,12 @@ async def reply(interaction: discord.Interaction, *, content=None, embed=None) -
         await interaction.response.send_message(**kwargs)
 
 
-def normalize_invite(text: str) -> Optional[str]:
-    m = INVITE_RE.match(text.strip())
-    return f"https://discord.gg/{m.group(1)}" if m else None
+def clean_sigla(text: str) -> Optional[str]:
+    """Valida e formata sigla de 1 a 5 caracteres (sem espaços nem '|')."""
+    sigla = re.sub(r"[^A-Za-z0-9_-]", "", text.replace("|", "").strip()).upper()
+    if not sigla or len(sigla) > 5:
+        return None
+    return sigla
 
 
 def cooldown_left(kind: str, user_id: int) -> int:
@@ -110,7 +109,7 @@ async def finish_verification(interaction: discord.Interaction, nome: str, sigla
     ok, nick = await set_nick(member, sigla, nome)
     cargos = get_channel(bot, guild, "escolher-cargos")
     cores = get_channel(bot, guild, "escolher-cor")
-    linhas = [f"Bem-vindo à **WEST CENTRAL**! Todos os canais foram liberados."]
+    linhas = ["Bem-vindo à **WEST CENTRAL**! Todos os canais foram liberados."]
     linhas.append(f"🏷 Seu apelido: **{nick}**" if ok else
                   f"⚠️ Não consegui mudar seu apelido (o Discord não permite para o dono ou cargos acima do bot). Pedimos que você mude manualmente para **{nick}**.")
     if cargos and cores:
@@ -157,13 +156,33 @@ class VerifyClanView(ui.View):
 
 class VerifyModal(ui.Modal, title="Verificação • WEST CENTRAL"):
     nome = ui.TextInput(label="Como você quer ser chamado?", placeholder="Ex.: Matheus", min_length=2, max_length=24)
+    sigla = ui.TextInput(
+        label="Sigla do seu clan (opcional)",
+        placeholder="Ex.: WCC (deixe vazio se não tiver clan)",
+        min_length=0,
+        max_length=5,
+        required=False,
+    )
 
     async def on_submit(self, interaction: discord.Interaction):
         nome = clean_name(self.nome.value)
         if not nome:
             return await reply(interaction, embed=error_embed(
                 "Esse nome não é válido. Use de 2 a 24 caracteres, sem links de convite.\nClique em **VERIFICAR-SE** e tente de novo."))
+
+        sigla_texto = self.sigla.value.strip()
+        sigla_informada: Optional[str] = None
+        if sigla_texto:
+            sigla_informada = clean_sigla(sigla_texto)
+            if not sigla_informada:
+                return await reply(interaction, embed=error_embed(
+                    "Essa sigla não é válida. Use de 1 a 5 caracteres (letras ou números), sem espaços ou `|`.\n"
+                    "Clique em **VERIFICAR-SE** e tente de novo."))
+
         await interaction.response.defer(ephemeral=True)
+        if sigla_informada:
+            return await finish_verification(interaction, nome, sigla_informada)
+
         clans = await list_clans(interaction.client, interaction.guild)
         if not clans:  # ainda não há clans no servidor: verifica direto
             return await finish_verification(interaction, nome, None)
@@ -277,7 +296,6 @@ class ColorSelect(ui.Select):
         super().__init__(custom_id=f"wc:color:{part}", placeholder=placeholder, options=options, min_values=1, max_values=1, row=part)
 
     async def callback(self, interaction: discord.Interaction):
-        # reenvia o menu "limpo" para que a mesma cor possa ser escolhida de novo depois
         await interaction.response.edit_message(view=ColorView())
         await apply_color(interaction, self.values[0])
 
@@ -327,15 +345,12 @@ async def submit_review(interaction: discord.Interaction, kind: str, fields: lis
     await log_action(bot, guild, "📨 Solicitação recebida", f"{user.mention} enviou um pedido de **{'registro de clan' if kind == 'clan' else 'parceria'}**.")
 
 
-def _validar_comum(sigla: str, convite: str) -> tuple[Optional[str], Optional[str], Optional[str]]:
-    """Devolve (sigla, convite normalizado, erro)."""
+def _validar_sigla(sigla: str) -> tuple[Optional[str], Optional[str]]:
+    """Devolve (sigla normalizada, erro)."""
     sigla = sigla.strip()
     if not (1 <= len(sigla) <= 5 and sigla.isalpha()):
-        return None, None, "A **sigla** precisa ter de 1 a 5 letras (sem números, espaços ou símbolos)."
-    link = normalize_invite(convite)
-    if link is None:
-        return None, None, "O **convite** precisa ser um link de servidor Discord (ex.: `https://discord.gg/abc123`)."
-    return sigla.upper(), link, None
+        return None, "A **sigla** precisa ter de 1 a 5 letras (sem números, espaços ou símbolos)."
+    return sigla.upper(), None
 
 
 # ---------- Registro de clan (2 etapas: o Discord limita modais a 5 campos) ----------
@@ -344,10 +359,9 @@ class ClanModal1(ui.Modal, title="Registrar clan • etapa 1/2"):
     sigla = ui.TextInput(label="Sigla (1 a 5 letras)", min_length=1, max_length=5)
     lider = ui.TextInput(label="Nick do líder", max_length=40)
     colider = ui.TextInput(label="Nick do co-líder", max_length=40, required=False)
-    convite = ui.TextInput(label="Convite do servidor Discord", placeholder="https://discord.gg/...", max_length=100)
 
     async def on_submit(self, interaction: discord.Interaction):
-        sigla, link, erro = _validar_comum(self.sigla.value, self.convite.value)
+        sigla, erro = _validar_sigla(self.sigla.value)
         if erro:
             return await reply(interaction, embed=error_embed(erro + "\nClique em **REGISTRAR MEU CLAN** e tente de novo."))
         if sigla in await list_clans(interaction.client, interaction.guild):
@@ -357,7 +371,6 @@ class ClanModal1(ui.Modal, title="Registrar clan • etapa 1/2"):
             "Sigla": sigla,
             "Líder": self.lider.value.strip(),
             "Co-líder": self.colider.value.strip() or "—",
-            "Convite": link,
         }
         await interaction.response.send_message(
             embed=make_embed("📝 Etapa 1/2 concluída", "Falta pouco! Clique em **Continuar** para preencher a descrição e as vantagens do clan.", color=GOLD),
@@ -378,7 +391,6 @@ class ClanModal2(ui.Modal, title="Registrar clan • etapa 2/2"):
         campos = [
             ("Nome do clan", d["Nome do clan"], True), ("Sigla", d["Sigla"], True),
             ("Líder", d["Líder"], True), ("Co-líder", d["Co-líder"], True),
-            ("Convite", d["Convite"], False),
             ("Descrição", self.descricao.value.strip(), False),
             ("Vantagens", self.vantagens.value.strip(), False),
         ]
@@ -415,10 +427,9 @@ class PartnerModal(ui.Modal, title="Começar parceria"):
     sigla = ui.TextInput(label="Sigla (1 a 5 letras)", min_length=1, max_length=5)
     lider = ui.TextInput(label="Nick do líder", max_length=40)
     descricao = ui.TextInput(label="Descrição / proposta de parceria", style=discord.TextStyle.paragraph, max_length=600)
-    convite = ui.TextInput(label="Convite do servidor Discord", placeholder="https://discord.gg/...", max_length=100)
 
     async def on_submit(self, interaction: discord.Interaction):
-        sigla, link, erro = _validar_comum(self.sigla.value, self.convite.value)
+        sigla, erro = _validar_sigla(self.sigla.value)
         if erro:
             return await reply(interaction, embed=error_embed(erro + "\nClique em **COMEÇAR PARCERIA** e tente de novo."))
         if sigla in await list_clans(interaction.client, interaction.guild):
@@ -426,7 +437,6 @@ class PartnerModal(ui.Modal, title="Começar parceria"):
         campos = [
             ("Nome do clan", self.nome.value.strip(), True), ("Sigla", sigla, True),
             ("Líder", self.lider.value.strip(), True),
-            ("Convite", link, False),
             ("Descrição", self.descricao.value.strip(), False),
         ]
         await submit_review(interaction, "partner", campos)
@@ -456,7 +466,7 @@ def read_review(message: discord.Message) -> Optional[tuple[str, int, dict]]:
     return partes[1], int(partes[2]), campos
 
 
-def build_public(kind: str, f: dict, uid: int) -> tuple[discord.Embed, ui.View]:
+def build_public(kind: str, f: dict, uid: int) -> tuple[discord.Embed, Optional[ui.View]]:
     sigla, nome = f.get("Sigla", "?"), f.get("Nome do clan", "?")
     if kind == "clan":
         embed = make_embed(f"⚜ [{sigla}] {nome}", f.get("Descrição"), color=GOLD, footer="WEST CENTRAL • Clan aprovado")
@@ -468,9 +478,7 @@ def build_public(kind: str, f: dict, uid: int) -> tuple[discord.Embed, ui.View]:
         embed = make_embed(f"🤝 PARCERIA • [{sigla}] {nome}", f.get("Descrição"), color=BEIGE, footer="WEST CENTRAL • Parceiro oficial")
         embed.add_field(name="👑 Líder", value=f.get("Líder", "—"), inline=True)
         embed.add_field(name="📌 Representante", value=f"<@{uid}>", inline=True)
-    view = ui.View(timeout=None)
-    view.add_item(ui.Button(label="Entrar no Discord do clan", emoji="🏰", style=discord.ButtonStyle.link, url=f["Convite"]))
-    return embed, view
+    return embed, None
 
 
 async def finalize_review(
@@ -501,7 +509,7 @@ async def finalize_review(
             if lista:
                 icone = "⚜" if kind == "clan" else "🤝"
                 await lista.send(
-                    f"{icone} **[{f['Sigla']}] {f['Nome do clan']}** — Líder: {f['Líder']} • [Entrar no Discord]({f['Convite']})",
+                    f"{icone} **[{f['Sigla']}] {f['Nome do clan']}** — Líder: {f['Líder']}",
                     allowed_mentions=discord.AllowedMentions.none(),
                 )
             register_clan(bot, guild, f["Sigla"], f["Nome do clan"], kind, uid)
@@ -517,7 +525,6 @@ async def finalize_review(
                 ok, nick = await set_nick(solicitante, f["Sigla"])
                 nick_info = f"Apelido: **{nick}**" if ok else f"não consegui mudar o apelido de {solicitante.mention} (deveria ser **{nick}**)"
 
-        # atualiza a mensagem de aprovação
         novo = message.embeds[0].copy()
         status = "APROVADO ✅" if approved else "RECUSADO ❌"
         novo.title = (novo.title or "").replace("PENDENTE", status)
@@ -527,7 +534,6 @@ async def finalize_review(
             novo.add_field(name="Motivo", value=motivo[:1000], inline=False)
         await message.edit(embed=novo, view=None)
 
-        # avisa o solicitante por mensagem privada
         membro = guild.get_member(uid)
         if membro:
             if approved:
@@ -577,7 +583,7 @@ class ReviewView(ui.View):
         if not is_approver(interaction.client, interaction.user):
             return await reply(interaction, embed=error_embed("Apenas Moderador, Administrador ou Pires podem aprovar."))
         await interaction.response.defer(ephemeral=True)
-        await finalize_review(interaction, interaction.message, True)
+        await finalize_review(interaction, self.message, True)
 
     @ui.button(label="Recusar", emoji="❌", style=discord.ButtonStyle.danger, custom_id="wc:rev:reject")
     async def reject(self, interaction: discord.Interaction, button: ui.Button):
