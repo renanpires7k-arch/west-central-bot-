@@ -7,7 +7,7 @@ import discord
 
 from data import ALL_ROLE_DEFS, CATEGORIES, GREEN, SEP, STAFF_KEYS
 from helpers import get_channel, get_role, log_action, make_embed
-from panels import PANELS, footer_for
+from panels import PANELS, footer_for, get_panel_files
 
 log = logging.getLogger("west")
 
@@ -152,6 +152,9 @@ async def ensure_panels(bot, guild: discord.Guild, report: list[str]) -> None:
         kwargs = {"embed": embed}
         if view is not None:
             kwargs["view"] = view
+        arquivos = get_panel_files(base)
+        if arquivos:
+            kwargs["files"] = arquivos
         # envia o novo primeiro: se o envio falhar, o antigo continua lá
         msg = await canal.send(**kwargs)
         publicados += 1
