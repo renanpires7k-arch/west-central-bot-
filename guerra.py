@@ -241,7 +241,7 @@ class WarView(ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
-    @ui.button(label="ANUNCIAR COMBATE", emoji="⚔", style=discord.ButtonStyle.danger, custom_id="wc:war:announce")
+    @ui.button(label="ANUNCIAR COMBATE", emoji="⚔️", style=discord.ButtonStyle.danger, custom_id="wc:war:announce")
     async def announce(self, interaction: discord.Interaction, button: ui.Button):
         bot, guild, member = interaction.client, interaction.guild, interaction.user
         lider = get_role(bot, guild, "clan_lider")
