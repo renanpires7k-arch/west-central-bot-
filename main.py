@@ -380,6 +380,35 @@ async def anunciar(interaction: discord.Interaction, tipo: app_commands.Choice[s
     await log_action(bot, interaction.guild, "📣 Anúncio publicado", f"{interaction.user.mention} publicou **{titulo}** em {canal.mention}.")
 
 
+@bot.tree.command(name="noticia", description="Publica uma notícia no canal de notícias.")
+@app_commands.describe(titulo="Título", conteudo="Texto da notícia (use \\n para pular linha)", imagem="Imagem (opcional)")
+@app_commands.guild_only()
+@app_commands.default_permissions(administrator=True)
+async def noticia(
+    interaction: discord.Interaction,
+    titulo: app_commands.Range[str, 1, 200],
+    conteudo: app_commands.Range[str, 1, 4000],
+    imagem: discord.Attachment | None = None,
+):
+    if not interaction.user.guild_permissions.administrator:
+        return await interaction.response.send_message("Apenas administradores.", ephemeral=True)
+    canal = get_channel(bot, interaction.guild, "noticias")
+    if canal is None:
+        return await interaction.response.send_message("Canal de notícias não encontrado.", ephemeral=True)
+    if imagem and not (imagem.content_type or "").startswith("image/"):
+        return await interaction.response.send_message("O anexo precisa ser uma imagem.", ephemeral=True)
+
+    await interaction.response.defer(ephemeral=True)
+    embed = make_embed(f"📰 {titulo}", conteudo.replace("\\n", "\n"), color=GOLD)
+    extra = {}
+    if imagem:
+        nome = "noticia" + os.path.splitext(imagem.filename)[1].lower()
+        extra["file"] = await imagem.to_file(filename=nome)
+        embed.set_image(url=f"attachment://{nome}")
+    await canal.send(embed=embed, **extra)
+    await interaction.followup.send(f"✅ Notícia publicada em {canal.mention}.", ephemeral=True)
+
+
 @bot.tree.error
 async def on_tree_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
     log.exception("Erro em comando", exc_info=error)
