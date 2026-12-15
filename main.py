@@ -246,6 +246,61 @@ class WestGroup(app_commands.Group):
         await interaction.followup.send(f"✅ Clan **{sigla.upper()}** removido." if ok else f"Não encontrei nenhum clan com a sigla **{sigla.upper()}**.", ephemeral=True)
 
     @app_commands.command(
+        name="remover_xingamento",
+        description="Remove aviso(s) de xingamento de um membro.",
+    )
+    @app_commands.describe(
+        membro="Membro que terá o aviso removido",
+        quantidade="Quantos avisos remover (0 remove todos)",
+        tirar_mute="Também remove o mute ativo se o membro estiver silenciado",
+    )
+    async def remover_xingamento_cmd(
+        self,
+        interaction: discord.Interaction,
+        membro: discord.Member,
+        quantidade: app_commands.Range[int, 0, 50] = 1,
+        tirar_mute: bool = False,
+    ):
+        if not is_approver(interaction.client, interaction.user):
+            return await interaction.response.send_message(
+                "Apenas moderadores, administradores ou aprovadores podem usar este comando.",
+                ephemeral=True,
+            )
+
+        await interaction.response.defer(ephemeral=True)
+        removidos, mute_removido = await xingamentos.remover_aviso(
+            interaction.client,
+            interaction.guild,
+            membro.id,
+            quantidade=quantidade,
+            remover_mute=tirar_mute,
+        )
+
+        if not removidos and not mute_removido:
+            return await interaction.followup.send(
+                f"ℹ️ {membro.mention} não tinha avisos de xingamento registrados.",
+                ephemeral=True,
+            )
+
+        partes = []
+        if removidos:
+            partes.append(f"**{removidos}** aviso(s) removido(s)")
+        if mute_removido:
+            partes.append("mute removido")
+
+        await log_action(
+            interaction.client,
+            interaction.guild,
+            "🧹 Aviso de xingamento removido",
+            f"{interaction.user.mention} aplicou ({', '.join(partes)}) para {membro.mention}.",
+            color=GREEN,
+        )
+        await interaction.followup.send(
+            f"✅ {membro.mention}: {', '.join(partes)}.",
+            ephemeral=True,
+        )
+
+    @app_commands.command(
         name="desverificar_todos",
         description="Remove verificação e reseta apelidos para todos refazerem a verificação.",
     )
@@ -432,3 +487,6 @@ if __name__ == "__main__":
     if not token:
         sys.exit("❌ Defina a variável de ambiente DISCORD_TOKEN (veja o README).")
     bot.run(token, log_handler=None)
+```[cite: 1, 2]
+
+Lembre-se de não copiar as linhas com ```` ``` ```` ao colar no seu `main.py`.
