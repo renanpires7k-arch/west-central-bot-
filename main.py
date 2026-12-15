@@ -24,8 +24,8 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger("west")
 
-# False = ninguém vê os comandos de barra. Troque para True para liberar.
-COMANDOS_VISIVEIS = False
+# True = comandos registrados. Só o OWNER_ID consegue usar.
+COMANDOS_VISIVEIS = True
 
 # Canais extras criados além dos definidos em data.py: (nome-base, emoji)
 CANAIS_EXTRAS = (("midias-imagens", "📸"), ("resenha", "💬"))
@@ -79,6 +79,11 @@ class WestBot(commands.Bot):
             self.add_view(view)
         self.tree.add_command(WestGroup())
         protecao.instalar(self)
+
+        async def so_dono(interaction: discord.Interaction) -> bool:
+            return interaction.user.id == int(os.getenv("OWNER_ID") or 0)
+
+        self.tree.interaction_check = so_dono
 
     def spawn(self, coro) -> None:
         task = asyncio.create_task(coro)
@@ -359,7 +364,7 @@ ANUNCIOS = {
     app_commands.Choice(name="Aviso importante", value="avisos"),
 ])
 @app_commands.guild_only()
-@app_commands.default_permissions(manage_messages=True)
+@app_commands.default_permissions(administrator=True)
 async def anunciar(interaction: discord.Interaction, tipo: app_commands.Choice[str], titulo: str, texto: str):
     if not is_approver(bot, interaction.user):
         return await interaction.response.send_message("Apenas Moderador, Administrador ou Pires.", ephemeral=True)
