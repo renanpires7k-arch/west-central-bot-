@@ -3,15 +3,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 
 import discord
 
-from helpers import list_clans
-
 log = logging.getLogger("west")
 
-# Siglas que valem mesmo sem registro pelo painel. Adicione as suas aqui.
-SIGLAS_EXTRAS = {"TSV", "CLD"}
+# Cargos criados por este módulo: 'SIGLA Membro' (sigla de 1 a 5 caracteres)
+CARGO_CLAN = re.compile(r"[A-Z0-9_-]{1,5} Membro")
 
 _lock = asyncio.Lock()  # evita criar o mesmo cargo duas vezes
 
@@ -19,20 +18,18 @@ _lock = asyncio.Lock()  # evita criar o mesmo cargo duas vezes
 def sigla_do_apelido(nick: str | None) -> str | None:
     if not nick or "|" not in nick:
         return None
-    return nick.split("|", 1)[0].strip().upper() or None
+    sigla = nick.split("|", 1)[0].strip().upper()
+    return sigla if re.fullmatch(r"[A-Z0-9_-]{1,5}", sigla) else None
 
 
-async def sincronizar(bot, member: discord.Member, siglas: set[str]) -> None:
+async def sincronizar(bot, member: discord.Member) -> None:
     """Deixa o membro só com o cargo do clan que está no apelido."""
     if member.bot:
         return
     sigla = sigla_do_apelido(member.nick)
-    if sigla not in siglas:
-        sigla = None
-    nomes_clan = {f"{s} Membro" for s in siglas}
     nome = f"{sigla} Membro" if sigla else None
     try:
-        sobrando = [r for r in member.roles if r.name in nomes_clan and r.name != nome]
+        sobrando = [r for r in member.roles if CARGO_CLAN.fullmatch(r.name) and r.name != nome]
         if sobrando:
             await member.remove_roles(*sobrando, reason="Mudou de clan")
         if nome is None:
@@ -48,17 +45,13 @@ async def sincronizar(bot, member: discord.Member, siglas: set[str]) -> None:
         log.warning("Cargo de clan falhou para %s: %s", member, exc)
 
 
-async def _siglas(bot, guild: discord.Guild) -> set[str]:
-    return SIGLAS_EXTRAS | set(await list_clans(bot, guild))
-
-
 def instalar(bot) -> None:
     """Liga tudo. Chamar dentro do setup_hook."""
     feito = False
 
     async def ao_mudar(before: discord.Member, after: discord.Member):
         if bot.is_target(after.guild) and before.nick != after.nick:
-            await sincronizar(bot, after, await _siglas(bot, after.guild))
+            await sincronizar(bot, after)
 
     async def revisar_todos():
         nonlocal feito
@@ -68,9 +61,9 @@ def instalar(bot) -> None:
         for guild in bot.guilds:
             if not bot.is_target(guild):
                 continue
-            siglas = await _siglas(bot, guild)
+            log.info("Cargos de clan: revisando %s membro(s)", len(guild.members))
             for member in list(guild.members):
-                await sincronizar(bot, member, siglas)
+                await sincronizar(bot, member)
 
     bot.add_listener(ao_mudar, "on_member_update")
     bot.add_listener(revisar_todos, "on_ready")
