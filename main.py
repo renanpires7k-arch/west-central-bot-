@@ -14,7 +14,7 @@ from dotenv import load_dotenv
 
 from antispam import AntiSpam
 from data import BROWN, GOLD, GREEN, RED, ROLE_NAMES, CATEGORIES
-from helpers import get_channel, get_role, is_approver, log_action, make_embed
+from helpers import get_channel, get_role, is_approver, log_action, make_embed, remove_clan
 from setup_guild import run_setup
 from storage import Store
 from views import ClanRegisterView, ColorView, PartnerView, ReviewView, RolesView, VerifyView
@@ -188,6 +188,17 @@ class WestGroup(app_commands.Group):
         except discord.Forbidden:
             return await interaction.followup.send("❌ Sem permissão. Dê **Administrador** ao bot e suba o cargo dele para o topo.", ephemeral=True)
         await interaction.followup.send("✅ Configuração verificada.\n" + ("\n".join(report) or "Tudo já estava no lugar."), ephemeral=True)
+
+    @app_commands.command(name="remover_clan", description="Tira um clan da lista de opções da verificação (ex.: clan desfeito).")
+    @app_commands.describe(sigla="Sigla do clan, por exemplo TSV")
+    async def remover_clan_cmd(self, interaction: discord.Interaction, sigla: str):
+        if not interaction.user.guild_permissions.administrator:
+            return await interaction.response.send_message("Apenas administradores.", ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
+        ok = await remove_clan(interaction.client, interaction.guild, sigla)
+        if ok:
+            await log_action(interaction.client, interaction.guild, "🗑 Clan removido", f"{interaction.user.mention} removeu o clan **{sigla.upper()}** da lista.")
+        await interaction.followup.send(f"✅ Clan **{sigla.upper()}** removido." if ok else f"Não encontrei nenhum clan com a sigla **{sigla.upper()}**.", ephemeral=True)
 
     @app_commands.command(name="status", description="Mostra o que está configurado e o que falta.")
     async def status_cmd(self, interaction: discord.Interaction):
