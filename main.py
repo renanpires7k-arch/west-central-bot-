@@ -13,7 +13,7 @@ from discord.ext import commands
 from dotenv import load_dotenv
 
 from antispam import AntiSpam
-from data import BROWN, CATEGORIES, COLOR_KEYS, GENDER_KEYS, GOLD, GREEN, RED, ROLE_NAMES
+from data import BROWN, CATEGORIES, COLOR_KEYS, GENDER_KEYS, GOLD, GREEN, RED, ROLE_NAMES, SEP
 from helpers import get_channel, get_role, is_approver, log_action, make_embed, remove_clan
 from setup_guild import run_setup
 from storage import Store
@@ -23,10 +23,29 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger("west")
 
+# Canais extras criados além dos definidos em data.py: (nome-base, emoji)
+CANAIS_EXTRAS = (("midias-imagens", "📸"), ("resenha", "💬"))
+
 
 def data_dir() -> str:
     # No Railway, anexe um Volume: a variável RAILWAY_VOLUME_MOUNT_PATH é definida automaticamente.
     return os.getenv("DATA_DIR") or os.getenv("RAILWAY_VOLUME_MOUNT_PATH") or "data"
+
+
+async def criar_canais_extras(bot, guild: discord.Guild) -> list[str]:
+    """Cria os canais extras que ainda não existem e retorna o relatório."""
+    report = []
+    for base, emoji in CANAIS_EXTRAS:
+        if get_channel(bot, guild, base):
+            continue
+        nome = f"{emoji}{SEP}{base}"
+        try:
+            await guild.create_text_channel(nome, reason="Setup WEST CENTRAL")
+            report.append(f"Canal criado: {nome}")
+        except discord.HTTPException as exc:
+            log.warning("Não consegui criar o canal %s: %s", nome, exc)
+            report.append(f"Falha ao criar o canal {nome}")
+    return report
 
 
 class WestBot(commands.Bot):
@@ -71,6 +90,7 @@ class WestBot(commands.Bot):
             log.warning("Falha ao sincronizar comandos em %s: %s", guild.name, exc)
         try:
             report = await run_setup(self, guild)
+            report = list(report) + await criar_canais_extras(self, guild)
             log.info("Setup de %s: %s", guild.name, " | ".join(report) or "nada a fazer")
         except discord.Forbidden:
             log.error("SEM PERMISSÃO em %s. Convide o bot com a permissão de Administrador e coloque o cargo dele no topo.", guild.name)
@@ -185,6 +205,7 @@ class WestGroup(app_commands.Group):
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
             report = await run_setup(interaction.client, interaction.guild, refresh=atualizar_mensagens)
+            report = list(report) + await criar_canais_extras(interaction.client, interaction.guild)
         except discord.Forbidden:
             return await interaction.followup.send("❌ Sem permissão. Dê **Administrador** ao bot e suba o cargo dele para o topo.", ephemeral=True)
         await interaction.followup.send("✅ Configuração verificada.\n" + ("\n".join(report) or "Tudo já estava no lugar."), ephemeral=True)
