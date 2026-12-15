@@ -172,8 +172,7 @@ CATEGORIES = [
         "name": "『 CLANS E PARCERIAS 』",
         "kind": "member_ro",
         "channels": [
-            ("registrar-clan", "📝", "member_ro", "Registre o seu clan na WEST CENTRAL."),
-            ("parceria-clan", "🤝", "member_ro", "Peça uma parceria com a WEST CENTRAL."),
+            ("clans-e-parcerias", "🤝", "member_ro", "Registre o seu clan ou peça uma parceria."),
             ("clans-anuncios", "📣", "member_ro", "Clans e parcerias aprovados."),
             ("lista-de-clans", "📋", "member_ro", "Lista de todos os clans registrados."),
         ],
