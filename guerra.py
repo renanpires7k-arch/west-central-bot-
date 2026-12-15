@@ -45,6 +45,7 @@ ESTADOS = {
 COOLDOWNS: dict[int, float] = {}
 PROCESSING: set[int] = set()
 PANEL_OK: set[int] = set()
+AVISADOS: set[int] = set()
 NO_MENTIONS = discord.AllowedMentions.none()
 
 
@@ -186,6 +187,7 @@ async def ensure_panel(bot, guild: discord.Guild, channel: discord.TextChannel) 
     if pid:
         try:
             await channel.fetch_message(pid)
+            log.info("Guerra de clãs: painel já existe em #%s", channel.name)
             return
         except discord.NotFound:
             pass
@@ -195,8 +197,10 @@ async def ensure_panel(bot, guild: discord.Guild, channel: discord.TextChannel) 
         if m.author.id == bot.user.id and m.embeds and m.embeds[0].footer and m.embeds[0].footer.text == PANEL_FOOTER:
             mensagens["guerra_panel"] = m.id
             bot.store.save()
+            log.info("Guerra de clãs: painel já existe em #%s", channel.name)
             return
     await refresh_panel(bot, guild, channel)
+    log.info("Guerra de clãs: painel publicado em #%s", channel.name)
 
 
 # ── anunciar combate ─────────────────────────────────────────────────────────
@@ -400,10 +404,17 @@ async def tick(bot) -> None:
             continue
         canal = get_channel(bot, guild, CANAL)
         if canal is None:
+            if guild.id not in AVISADOS:
+                AVISADOS.add(guild.id)
+                log.warning("Guerra de clãs: não encontrei o canal '%s' em %s. Confira o nome em data.py e rode /west setup.", CANAL, guild.name)
             continue
+        AVISADOS.discard(guild.id)
         if guild.id not in PANEL_OK:
-            await ensure_panel(bot, guild, canal)
-            PANEL_OK.add(guild.id)
+            try:
+                await ensure_panel(bot, guild, canal)
+                PANEL_OK.add(guild.id)
+            except discord.HTTPException as exc:
+                log.warning("Guerra de clãs: não consegui publicar o painel em #%s (%s). O bot precisa ver e escrever no canal.", canal.name, exc)
         async for msg in canal.history(limit=50):
             if msg.author.id != bot.user.id:
                 continue
@@ -416,6 +427,7 @@ def instalar(bot) -> None:
     """Chame em setup_hook: registra os botões e liga a rotina que confere o fim das guerras."""
     bot.add_view(WarView())
     bot.add_view(WarResultView())
+    log.info("Guerra de clãs: módulo ativo (fuso %s)", TZ)
 
     async def runner():
         await bot.wait_until_ready()
