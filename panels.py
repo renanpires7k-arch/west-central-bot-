@@ -52,7 +52,8 @@ def build_roles(bot, guild):
         f"{LINE}\nClique nos botões para **adicionar** o cargo. Clique de novo para **remover**.\n{LINE}\n\n"
         "**👤 Gênero** *(escolha um)*\n👨 Homem • 👩 Mulher\n\n"
         "**🏳️‍🌈 Orientação sexual** *(opcional)*\n💙 Heterossexual • 🌈 Homossexual • 💖 Bissexual • 💛 Pansexual • 🖤 Assexual\n\n"
-        "**🔔 Notificações**\n🤠 Atualizações do Westbound\n🛠 Atualizações do servidor\n📢 Avisos importantes",
+        "**🔔 Notificações**\n🤠 Atualizações do Westbound\n🛠 Atualizações do servidor\n📢 Avisos importantes\n\n"
+        "**🔞 +18**\nClique apenas se você tiver 18 anos ou mais. O cargo libera o canal **Conversa liberada**.",
         color=BEIGE, footer=footer_for("Cargos"),
     )
     return embed, RolesView()

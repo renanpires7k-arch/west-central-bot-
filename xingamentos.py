@@ -209,6 +209,12 @@ def instalar(bot) -> None:
             return
         if hasattr(bot, "is_target") and not bot.is_target(message.guild):
             return
+        canal_liberado = bot.store.guild(message.guild.id)["channels"].get("conversa-liberada")
+        if canal_liberado and (
+            message.channel.id == canal_liberado
+            or getattr(message.channel, "parent_id", None) == canal_liberado
+        ):
+            return
         member = message.author
         if not isinstance(member, discord.Member):
             return

@@ -46,6 +46,10 @@ def build_overwrites(guild: discord.Guild, kind: str, roles: dict) -> dict:
     elif kind == "member_chat":  # só membros, podem conversar
         ow[everyone] = PO(view_channel=False)
         ow[membro] = PO(**member_chat)
+    elif kind == "adult_chat":  # só membros com cargo +18 e staff
+        ow[everyone] = PO(view_channel=False)
+        ow[membro] = PO(view_channel=False)
+        ow[roles["adulto"]] = PO(**member_chat)
     elif kind == "staff":  # só staff
         ow[everyone] = PO(view_channel=False)
     else:
@@ -107,15 +111,33 @@ async def ensure_channels(bot, guild: discord.Guild, roles: dict, report: list[s
             categoria = await guild.create_category(
                 cat["name"], overwrites=build_overwrites(guild, cat["kind"], roles), reason=REASON)
             log.info("Categoria criada: %s", cat["name"])
-        for base, emoji, kind, topic in cat["channels"]:
+        for channel_def in cat["channels"]:
+            base, emoji, kind, topic, *custom_name = channel_def
+            channel_name = custom_name[0] if custom_name else f"{emoji}{SEP}{base}"
             canal = get_channel(bot, guild, base)
+            overwrites = build_overwrites(guild, kind, roles)
             if canal is None:
                 canal = await guild.create_text_channel(
-                    f"{emoji}{SEP}{base}", category=categoria, topic=topic,
-                    overwrites=build_overwrites(guild, kind, roles), reason=REASON)
-                bot.store.guild(guild.id)["channels"][base] = canal.id
+                    channel_name, category=categoria, topic=topic, overwrites=overwrites,
+                    nsfw=(kind == "adult_chat"), reason=REASON)
                 novos += 1
                 log.info("Canal criado: %s", canal.name)
+            elif kind == "adult_chat":
+                updates = {}
+                if canal.name != channel_name:
+                    updates["name"] = channel_name
+                if canal.topic != topic:
+                    updates["topic"] = topic
+                if canal.category_id != categoria.id:
+                    updates["category"] = categoria
+                if canal.overwrites != overwrites:
+                    updates["overwrites"] = overwrites
+                if not canal.nsfw:
+                    updates["nsfw"] = True
+                if updates:
+                    await canal.edit(reason=REASON, **updates)
+                    report.append("🔞 Canal Conversa liberada configurado como +18 e restrito ao cargo +18")
+            bot.store.guild(guild.id)["channels"][base] = canal.id
     bot.store.save()
     if novos:
         report.append(f"💬 {novos} canal(is) criado(s)")

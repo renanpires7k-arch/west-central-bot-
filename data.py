@@ -99,6 +99,7 @@ ROLES_BELOW = [
     _role("vip", "VIP", 0xFFD700, hoist=True),
     _role("booster", "Booster", 0xF47FFF, hoist=True),
     _role("membro", "Membro", 0xD2B48C),
+    _role("adulto", "+18", 0x9B59B6),
     _role("homem", "Homem"),
     _role("mulher", "Mulher"),
     _role("heterossexual", "Heterossexual"),
@@ -130,12 +131,13 @@ ROLE_BUTTONS = [
     ("notif_westbound", "Atualizações do Westbound", "🤠", "notif"),
     ("notif_servidor", "Atualizações do servidor", "🛠", "notif"),
     ("notif_avisos", "Avisos importantes", "📢", "notif"),
+    ("adulto", "+18", "🔞", "adult"),
 ]
 GENDER_KEYS = ("homem", "mulher")
-GROUP_ROW = {"gender": 0, "orientation": 1, "notif": 2}
+GROUP_ROW = {"gender": 0, "orientation": 1, "notif": 2, "adult": 3}
 
 # ── Categorias e canais ──────────────────────────────────────────────────────
-# (nome-base, emoji, tipo de permissão, tópico)
+# (nome-base, emoji, tipo de permissão, tópico, nome customizado opcional)
 CATEGORIES = [
     {
         "name": "『 CENTRAL DE INFORMAÇÕES 』",
@@ -168,6 +170,11 @@ CATEGORIES = [
             ("mídia-west", "📸", "member_chat", "Prints, clipes e vídeos do Westbound."),
             ("midias-imagens", "📸", "member_chat", "Imagens e mídias da comunidade."),
             ("resenha", "💬", "member_chat", "Resenha da galera."),
+            (
+                "conversa-liberada", "🔞", "adult_chat",
+                "Canal marcado como +18. O cargo +18 é obrigatório; mantenha o conteúdo dentro das regras do Discord.",
+                "🔞 | Conversa liberada",
+            ),
             ("dúvidas-west", "❓", "member_chat", "Dúvidas sobre o jogo e sobre o servidor."),
             ("sugestões-west", "💡", "member_chat", "Sugestões para o servidor e para a comunidade."),
             ("exposed", "🚨", "member_ro", "Exposed. Somente a staff (Ajudante ou acima) publica; só membros verificados veem."),

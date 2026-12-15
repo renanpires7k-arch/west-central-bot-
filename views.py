@@ -241,7 +241,11 @@ async def toggle_role(interaction: discord.Interaction, key: str) -> None:
 
 class RoleButton(ui.Button):
     def __init__(self, key: str, label: str, emoji: str, group: str):
-        style = discord.ButtonStyle.success if group == "notif" else discord.ButtonStyle.secondary
+        style = (
+            discord.ButtonStyle.danger if group == "adult"
+            else discord.ButtonStyle.success if group == "notif"
+            else discord.ButtonStyle.secondary
+        )
         super().__init__(label=label, emoji=emoji, style=style, custom_id=f"wc:role:{key}", row=GROUP_ROW[group])
         self.key = key
 
