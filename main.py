@@ -13,7 +13,7 @@ from discord.ext import commands
 from dotenv import load_dotenv
 
 from antispam import AntiSpam
-from data import BROWN, GOLD, GREEN, RED, ROLE_NAMES, CATEGORIES
+from data import BROWN, CATEGORIES, COLOR_KEYS, GENDER_KEYS, GOLD, GREEN, RED, ROLE_NAMES
 from helpers import get_channel, get_role, is_approver, log_action, make_embed, remove_clan
 from setup_guild import run_setup
 from storage import Store
@@ -199,6 +199,100 @@ class WestGroup(app_commands.Group):
         if ok:
             await log_action(interaction.client, interaction.guild, "🗑 Clan removido", f"{interaction.user.mention} removeu o clan **{sigla.upper()}** da lista.")
         await interaction.followup.send(f"✅ Clan **{sigla.upper()}** removido." if ok else f"Não encontrei nenhum clan com a sigla **{sigla.upper()}**.", ephemeral=True)
+
+    @app_commands.command(
+        name="desverificar_todos",
+        description="Remove verificação e reseta apelidos para todos refazerem a verificação.",
+    )
+    @app_commands.describe(
+        confirmar="Digite CONFIRMAR para executar",
+        limpar_cargos_extras="Também remove cargos de cor, gênero, orientação e notificações (padrão: True)",
+        incluir_staff="Também desverifica Moderador/Administrador (padrão: False)",
+    )
+    async def desverificar_todos_cmd(
+        self,
+        interaction: discord.Interaction,
+        confirmar: str,
+        limpar_cargos_extras: bool = True,
+        incluir_staff: bool = False,
+    ):
+        if not interaction.user.guild_permissions.administrator:
+            return await interaction.response.send_message("Apenas administradores.", ephemeral=True)
+        if confirmar.strip().upper() != "CONFIRMAR":
+            return await interaction.response.send_message(
+                "⚠️ Para confirmar, rode o comando preenchendo `confirmar` com **CONFIRMAR**.",
+                ephemeral=True,
+            )
+
+        bot, guild = interaction.client, interaction.guild
+        membro_role = get_role(bot, guild, "membro")
+        if membro_role is None:
+            return await interaction.response.send_message("❌ Cargo **Membro** não encontrado.", ephemeral=True)
+
+        await interaction.response.defer(ephemeral=True, thinking=True)
+
+        # Cargos que serão removidos para deixar o usuário zerado como recém-chegado
+        keys_para_remover = {"membro"}
+        if limpar_cargos_extras:
+            keys_para_remover.update(GENDER_KEYS)
+            keys_para_remover.update(COLOR_KEYS)
+            keys_para_remover.update({
+                "homossexual", "bissexual", "pansexual", "assexual",
+                "notif_westbound", "notif_servidor", "notif_avisos",
+            })
+
+        roles_remover = {
+            r for r in (get_role(bot, guild, k) for k in keys_para_remover) if r is not None
+        }
+
+        me = guild.me
+        desverificados = 0
+        pulados = 0
+        falhas = 0
+
+        for member in guild.members:
+            if member.bot or member.id == guild.owner_id:
+                pulados += 1
+                continue
+            if not incluir_staff and is_approver(bot, member):
+                pulados += 1
+                continue
+            if me and member.top_role >= me.top_role:
+                falhas += 1
+                continue
+
+            cargos_atuais = [r for r in member.roles if r in roles_remover]
+            precisa_nick = member.nick is not None
+
+            if not cargos_atuais and not precisa_nick:
+                pulados += 1
+                continue
+
+            try:
+                if cargos_atuais:
+                    await member.remove_roles(*cargos_atuais, reason="Reset de verificação em massa — WEST CENTRAL")
+                if precisa_nick:
+                    await member.edit(nick=None, reason="Reset de verificação em massa — WEST CENTRAL")
+                desverificados += 1
+                await asyncio.sleep(0.35)  # evita rate limit do Discord
+            except discord.HTTPException:
+                falhas += 1
+
+        await log_action(
+            bot,
+            guild,
+            "🔄 Reset de verificação executado",
+            f"{interaction.user.mention} resetou a verificação de **{desverificados}** membro(s) "
+            f"(pulados: {pulados} • falhas: {falhas}).",
+            color=GOLD,
+        )
+        await interaction.followup.send(
+            f"✅ Reset concluído!\n"
+            f"• **Desverificados:** {desverificados}\n"
+            f"• **Pulados (bots/staff/já sem verificação):** {pulados}\n"
+            f"• **Falhas (hierarquia/permissão):** {falhas}",
+            ephemeral=True,
+        )
 
     @app_commands.command(name="status", description="Mostra o que está configurado e o que falta.")
     async def status_cmd(self, interaction: discord.Interaction):
