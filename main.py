@@ -12,6 +12,7 @@ from discord import app_commands
 from discord.ext import commands
 from dotenv import load_dotenv
 
+import cargos_clan
 import protecao
 from antispam import AntiSpam
 from data import BROWN, CATEGORIES, COLOR_KEYS, GENDER_KEYS, GOLD, GREEN, RED, ROLE_NAMES, SEP
@@ -79,6 +80,7 @@ class WestBot(commands.Bot):
             self.add_view(view)
         self.tree.add_command(WestGroup())
         protecao.instalar(self)
+        cargos_clan.instalar(self)
 
         async def so_dono(interaction: discord.Interaction) -> bool:
             return interaction.user.id == int(os.getenv("OWNER_ID") or 0)
