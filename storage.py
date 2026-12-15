@@ -34,5 +34,6 @@ class Store:
         g.setdefault("roles", {})
         g.setdefault("channels", {})
         g.setdefault("messages", {})
+        g.setdefault("clans", {})
         g.setdefault("setup_done", False)
         return g
