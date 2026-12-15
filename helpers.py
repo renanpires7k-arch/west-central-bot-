@@ -129,6 +129,8 @@ async def ensure_clan_role(bot, guild: discord.Guild, sigla: str) -> discord.Rol
             )
         roles_salvos[chave] = role.id
         bot.store.save()
+    elif role.name != f"Clan • {chave}":
+        await role.edit(name=f"Clan • {chave}", reason=f"Atualização do cargo do clan {chave}")
     return role
 
 
@@ -220,6 +222,82 @@ def register_clan(
         if sigla_up in removidos:
             removidos.remove(sigla_up)
             bot.store.save()
+
+
+def update_clan_message_ids(
+    guild: discord.Guild,
+    sigla: str,
+    *,
+    announcement_message_id: Optional[int] = None,
+    list_message_id: Optional[int] = None,
+) -> bool:
+    store = _load_clans_store()
+    clans = store.get(str(guild.id))
+    chave = sigla.strip().upper()
+    if not isinstance(clans, dict) or chave not in clans:
+        return False
+    registro = clans[chave]
+    if announcement_message_id is not None:
+        registro["announcement_message_id"] = announcement_message_id
+    if list_message_id is not None:
+        registro["list_message_id"] = list_message_id
+    _save_clans_store(store)
+    return True
+
+
+def update_clan_registration(
+    bot,
+    guild: discord.Guild,
+    old_sigla: str,
+    new_sigla: str,
+    nome: str,
+    *,
+    owner_id: int,
+    announcement_message_id: int,
+    list_message_id: Optional[int],
+) -> bool:
+    store = _load_clans_store()
+    clans = store.get(str(guild.id))
+    if not isinstance(clans, dict):
+        return False
+    old_key, new_key = old_sigla.strip().upper(), new_sigla.strip().upper()
+    registro = clans.get(old_key)
+    if (
+        not isinstance(registro, dict)
+        or registro.get("tipo") != "clan"
+        or int(registro.get("owner_id", 0)) != owner_id
+        or (new_key != old_key and new_key in clans)
+    ):
+        return False
+
+    if new_key != old_key:
+        del clans[old_key]
+        clans[new_key] = registro
+        removidos = bot.store.guild(guild.id).setdefault("removed_clans", [])
+        if old_key not in removidos:
+            removidos.append(old_key)
+        if new_key in removidos:
+            removidos.remove(new_key)
+        roles_salvos = bot.store.guild(guild.id).setdefault("clan_roles", {})
+        role_id = roles_salvos.pop(old_key, None)
+        if role_id is None:
+            role = discord.utils.get(guild.roles, name=f"Clan • {old_key}")
+            role_id = role.id if role else None
+        if role_id is not None:
+            roles_salvos[new_key] = role_id
+    else:
+        removidos = bot.store.guild(guild.id).setdefault("removed_clans", [])
+        if old_key in removidos:
+            removidos.remove(old_key)
+
+    registro["nome"] = nome.strip()
+    registro["updated_at"] = int(time.time())
+    registro["announcement_message_id"] = announcement_message_id
+    if list_message_id is not None:
+        registro["list_message_id"] = list_message_id
+    _save_clans_store(store)
+    bot.store.save()
+    return True
 
 
 async def remove_clan(bot, guild: Optional[discord.Guild], sigla: str) -> tuple[bool, list[str]]:

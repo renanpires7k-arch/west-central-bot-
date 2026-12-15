@@ -22,7 +22,10 @@ from data import BROWN, CATEGORIES, COLOR_KEYS, GENDER_KEYS, GOLD, GREEN, RED, R
 from helpers import get_channel, get_role, is_approver, log_action, make_embed, remove_clan
 from setup_guild import run_setup
 from storage import Store
-from views import ClanRegisterView, ClanRoleView, ColorView, PartnerView, ReviewView, RolesView, VerifyView
+from views import (
+    ClanAnnouncementView, ClanRegisterView, ClanRoleView, ColorView, PartnerView, ReviewView,
+    RolesView, VerifyView, instalar_botoes_edicao_clan,
+)
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -80,7 +83,8 @@ class WestBot(commands.Bot):
     async def setup_hook(self):
         # Views persistentes: os botões continuam funcionando depois de reiniciar o bot.
         for view in (
-            VerifyView(), RolesView(), ColorView(), ClanRegisterView(), ClanRoleView(), PartnerView(), ReviewView()
+            VerifyView(), RolesView(), ColorView(), ClanRegisterView(), ClanRoleView(),
+            ClanAnnouncementView(), PartnerView(), ReviewView(),
         ):
             self.add_view(view)
         painel.instalar(self)
@@ -119,6 +123,7 @@ class WestBot(commands.Bot):
             log.error("SEM PERMISSÃO em %s. Convide o bot com a permissão de Administrador e coloque o cargo dele no topo.", guild.name)
         except Exception:
             log.exception("Erro no setup de %s", guild.name)
+        await instalar_botoes_edicao_clan(self, guild)
         await self.limpar_punicoes_xingamentos(guild)
 
     async def limpar_punicoes_xingamentos(self, guild: discord.Guild) -> None:

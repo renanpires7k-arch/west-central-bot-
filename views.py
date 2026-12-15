@@ -15,7 +15,7 @@ from data import (
 )
 from helpers import (
     clean_name, ensure_clan_role, get_channel, get_role, is_approver, list_clans, log_action,
-    make_embed, register_clan, set_nick,
+    make_embed, register_clan, set_nick, update_clan_message_ids, update_clan_registration,
 )
 
 log = logging.getLogger("west")
@@ -630,11 +630,393 @@ def build_public(kind: str, f: dict, uid: int) -> tuple[discord.Embed, Optional[
         embed.add_field(name="🛡 Co-líder", value=f.get("Co-líder", "—"), inline=True)
         embed.add_field(name="📌 Representante", value=f"<@{uid}>", inline=True)
         embed.add_field(name="🌟 Vantagens", value=f.get("Vantagens", "—"), inline=False)
+        return embed, ClanAnnouncementView()
     else:
         embed = make_embed(f"🤝 PARCERIA • [{sigla}] {nome}", f.get("Descrição"), color=BEIGE, footer="WEST CENTRAL • Parceiro oficial")
         embed.add_field(name="👑 Líder", value=f.get("Líder", "—"), inline=True)
         embed.add_field(name="📌 Representante", value=f"<@{uid}>", inline=True)
     return embed, None
+
+
+def _edit_fields_from_announcement(
+    message: discord.Message, sigla: str, registro: dict,
+) -> dict[str, str]:
+    embed = message.embeds[0]
+    fields = {field.name: field.value for field in embed.fields}
+    return {
+        "Nome do clan": registro.get("nome") or sigla,
+        "Sigla": sigla,
+        "Líder": fields.get("👑 Líder", ""),
+        "Co-líder": fields.get("🛡 Co-líder", "—"),
+        "Descrição": embed.description or "",
+        "Vantagens": fields.get("🌟 Vantagens", ""),
+    }
+
+
+class ClanAnnouncementView(ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @ui.button(
+        label="Editar anúncio do clan",
+        emoji="✏️",
+        style=discord.ButtonStyle.secondary,
+        custom_id="wc:clan:edit-announcement",
+    )
+    async def edit_announcement(self, interaction: discord.Interaction, button: ui.Button):
+        if not interaction.message or not interaction.message.embeds:
+            return await reply(interaction, embed=error_embed("Não consegui identificar este anúncio."))
+        message = interaction.message
+        clans = await list_clans(interaction.client, interaction.guild)
+        removidos = interaction.client.store.guild(interaction.guild.id).get("removed_clans", [])
+        title_match = re.match(r"^⚜ \[([A-Z0-9_-]{1,5})\]", message.embeds[0].title or "")
+        found = next(
+            (
+                (sigla, info)
+                for sigla, info in clans.items()
+                if info.get("tipo") == "clan"
+                and sigla not in removidos
+                and (
+                    str(info.get("announcement_message_id", "")) == str(message.id)
+                    or (title_match and sigla == title_match.group(1))
+                )
+            ),
+            None,
+        )
+        if found is None:
+            return await reply(interaction, embed=error_embed("Este clan não está mais registrado."))
+        sigla, registro = found
+        if int(registro.get("owner_id", 0)) != interaction.user.id:
+            return await reply(interaction, embed=error_embed("Só o líder que registrou este clan pode editar o anúncio."))
+        if message.embeds[0].footer.text != "WEST CENTRAL • Clan aprovado":
+            return await reply(interaction, embed=error_embed("Este anúncio não pode ser editado por este botão."))
+        dados = _edit_fields_from_announcement(message, sigla, registro)
+        await interaction.response.send_modal(
+            ClanEditModal1(sigla, message.id, interaction.user.id, dados)
+        )
+
+
+class ClanEditModal1(ui.Modal):
+    def __init__(self, sigla_atual: str, message_id: int, owner_id: int, dados: dict[str, str]):
+        super().__init__(title="Editar clan • etapa 1/2")
+        self.sigla_atual, self.message_id, self.owner_id = sigla_atual, message_id, owner_id
+        self.dados = dados
+        self.nome = ui.TextInput(
+            label="Nome do clan", max_length=32, default=dados["Nome do clan"][:32],
+        )
+        self.sigla = ui.TextInput(
+            label="Sigla (1 a 5 letras)", min_length=1, max_length=5, default=sigla_atual,
+        )
+        self.lider = ui.TextInput(
+            label="Nick do líder", max_length=40, default=dados["Líder"][:40],
+        )
+        self.colider = ui.TextInput(
+            label="Nick do co-líder", max_length=40, required=False, default=dados["Co-líder"][:40],
+        )
+        for item in (self.nome, self.sigla, self.lider, self.colider):
+            self.add_item(item)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        clans = await list_clans(interaction.client, interaction.guild)
+        registro = clans.get(self.sigla_atual)
+        removidos = interaction.client.store.guild(interaction.guild.id).get("removed_clans", [])
+        if (
+            interaction.user.id != self.owner_id
+            or not registro
+            or int(registro.get("owner_id", 0)) != self.owner_id
+            or self.sigla_atual in removidos
+        ):
+            return await reply(interaction, embed=error_embed("Este pedido de edição não está mais válido."))
+        nova_sigla, erro = _validar_sigla(self.sigla.value)
+        if erro:
+            return await reply(interaction, embed=error_embed(erro))
+        if nova_sigla != self.sigla_atual and nova_sigla in clans:
+            return await reply(interaction, embed=error_embed(f"A sigla **{nova_sigla}** já está em uso."))
+        dados = dict(self.dados)
+        dados.update({
+            "Nome do clan": self.nome.value.strip(),
+            "Sigla": nova_sigla,
+            "Líder": self.lider.value.strip(),
+            "Co-líder": self.colider.value.strip() or "—",
+        })
+        await interaction.response.send_message(
+            embed=make_embed(
+                "📝 Dados atualizados",
+                "Clique em **Continuar** para editar a descrição e as vantagens.",
+                color=GOLD,
+            ),
+            view=ClanEditContinueView(self.sigla_atual, self.message_id, self.owner_id, dados),
+            ephemeral=True,
+        )
+
+
+class ClanEditContinueView(ui.View):
+    def __init__(self, sigla_atual: str, message_id: int, owner_id: int, dados: dict[str, str]):
+        super().__init__(timeout=900)
+        self.sigla_atual, self.message_id, self.owner_id, self.dados = sigla_atual, message_id, owner_id, dados
+
+    @ui.button(label="Continuar edição", emoji="➡️", style=discord.ButtonStyle.primary)
+    async def continue_edit(self, interaction: discord.Interaction, button: ui.Button):
+        if interaction.user.id != self.owner_id:
+            return await reply(interaction, embed=error_embed("Este formulário é de outra pessoa."))
+        await interaction.response.send_modal(
+            ClanEditModal2(self.sigla_atual, self.message_id, self.owner_id, self.dados)
+        )
+
+
+class ClanEditModal2(ui.Modal):
+    def __init__(self, sigla_atual: str, message_id: int, owner_id: int, dados: dict[str, str]):
+        super().__init__(title="Editar clan • etapa 2/2")
+        self.sigla_atual, self.message_id, self.owner_id, self.dados = (
+            sigla_atual, message_id, owner_id, dados,
+        )
+        self.descricao = ui.TextInput(
+            label="Descrição do clan",
+            style=discord.TextStyle.paragraph,
+            max_length=500,
+            default=dados["Descrição"][:500],
+        )
+        self.vantagens = ui.TextInput(
+            label="Vantagens do clan",
+            style=discord.TextStyle.paragraph,
+            max_length=500,
+            default=dados["Vantagens"][:500],
+        )
+        self.add_item(self.descricao)
+        self.add_item(self.vantagens)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if interaction.user.id != self.owner_id:
+            return await reply(interaction, embed=error_embed("Este formulário é de outra pessoa."))
+        dados = dict(self.dados)
+        dados["Descrição"] = self.descricao.value.strip()
+        dados["Vantagens"] = self.vantagens.value.strip()
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        ok, falhas = await atualizar_anuncio_clan(
+            interaction.client,
+            interaction.guild,
+            self.sigla_atual,
+            self.message_id,
+            self.owner_id,
+            dados,
+        )
+        if ok:
+            await log_action(
+                interaction.client,
+                interaction.guild,
+                "✏️ Anúncio de clan atualizado" if not falhas else "⚠️ Edição do clan parcial",
+                f"{interaction.user.mention} atualizou **[{dados['Sigla']}] {dados['Nome do clan']}**."
+                + (f" Falhas: {'; '.join(falhas)}" if falhas else ""),
+                color=GREEN if not falhas else GOLD,
+            )
+            texto = (
+                f"✅ Anúncio de **[{dados['Sigla']}] {dados['Nome do clan']}** atualizado."
+                if not falhas else
+                f"⚠️ Os dados foram salvos, mas algumas alterações falharam: {'; '.join(falhas)}"
+            )
+        else:
+            texto = "❌ Não consegui atualizar o anúncio: " + "; ".join(falhas)
+        await interaction.followup.send(texto, ephemeral=True)
+
+
+async def atualizar_anuncio_clan(
+    bot,
+    guild: discord.Guild,
+    old_sigla: str,
+    announcement_message_id: int,
+    owner_id: int,
+    dados: dict[str, str],
+) -> tuple[bool, list[str]]:
+    clans = await list_clans(bot, guild)
+    registro = clans.get(old_sigla)
+    nova_sigla = dados["Sigla"]
+    removidos = bot.store.guild(guild.id).get("removed_clans", [])
+    if (
+        not registro
+        or registro.get("tipo") != "clan"
+        or int(registro.get("owner_id", 0)) != owner_id
+        or old_sigla in removidos
+    ):
+        return False, ["clan não encontrado ou você não é o líder registrado"]
+    if nova_sigla != old_sigla and nova_sigla in clans:
+        return False, [f"a sigla {nova_sigla} já está em uso"]
+
+    anuncio_channel = get_channel(bot, guild, "clans-anuncios")
+    if anuncio_channel is None:
+        return False, ["canal clans-anuncios não encontrado"]
+    try:
+        anuncio = await anuncio_channel.fetch_message(announcement_message_id)
+    except discord.NotFound:
+        return False, ["mensagem do anúncio não encontrada"]
+    except discord.HTTPException as exc:
+        return False, [f"não consegui acessar o anúncio ({exc.status})"]
+
+    lista_channel = get_channel(bot, guild, "lista-de-clans")
+    lista_message = None
+    falhas = []
+    list_message_id = registro.get("list_message_id")
+    if lista_channel and list_message_id:
+        try:
+            lista_message = await lista_channel.fetch_message(int(list_message_id))
+        except discord.NotFound:
+            lista_message = None
+        except discord.HTTPException as exc:
+            falhas.append(f"não consegui acessar a lista de clans ({exc.status})")
+    if lista_channel and lista_message is None:
+        prefixo = f"⚜ **[{old_sigla}] "
+        try:
+            async for candidate in lista_channel.history(limit=None):
+                if (candidate.content or "").startswith(prefixo):
+                    lista_message = candidate
+                    list_message_id = candidate.id
+                    break
+        except discord.HTTPException as exc:
+            falhas.append(f"não consegui consultar a lista de clans ({exc.status})")
+    elif lista_channel is None and registro.get("list_message_id"):
+        falhas.append("canal lista-de-clans não encontrado")
+
+    roles_map = bot.store.guild(guild.id).get("clan_roles", {})
+    mapped_role_id = roles_map.get(old_sigla)
+    clan_role = guild.get_role(int(mapped_role_id)) if mapped_role_id else None
+    if clan_role is None:
+        clan_role = discord.utils.get(guild.roles, name=f"Clan • {old_sigla}")
+    member_role = discord.utils.get(guild.roles, name=f"{old_sigla} Membro")
+    old_roles = [role for role in (clan_role, member_role) if role is not None]
+    old_role_ids = {role.id for role in old_roles}
+    if nova_sigla != old_sigla:
+        nomes_alvo = {f"Clan • {nova_sigla}", f"{nova_sigla} Membro"}
+        conflitos = [
+            role for role in guild.roles
+            if role.name in nomes_alvo and role.id not in old_role_ids
+        ]
+        if conflitos:
+            return False, [f"já existe um cargo com o nome `{conflitos[0].name}`"]
+
+    if not update_clan_registration(
+        bot,
+        guild,
+        old_sigla,
+        nova_sigla,
+        dados["Nome do clan"],
+        owner_id=owner_id,
+        announcement_message_id=announcement_message_id,
+        list_message_id=int(list_message_id) if list_message_id else None,
+    ):
+        return False, ["não consegui atualizar o registro; tente novamente"]
+
+    for role in old_roles:
+        novo_nome = f"Clan • {nova_sigla}" if role.id == getattr(clan_role, "id", None) else f"{nova_sigla} Membro"
+        if role.name != novo_nome:
+            try:
+                await role.edit(name=novo_nome, reason=f"Atualização da sigla do clan {old_sigla}")
+            except discord.HTTPException as exc:
+                falhas.append(f"não consegui renomear o cargo `{role.name}` ({exc.status})")
+
+    embed, view = build_public("clan", dados, owner_id)
+    try:
+        await anuncio.edit(embed=embed, view=view)
+    except discord.HTTPException as exc:
+        falhas.append(f"não consegui atualizar a mensagem de anúncio ({exc.status})")
+    if lista_channel and lista_message:
+        conteudo = f"⚜ **[{nova_sigla}] {dados['Nome do clan']}** — Líder: {dados['Líder']}"
+        try:
+            await lista_message.edit(
+                content=conteudo,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+        except discord.HTTPException as exc:
+            falhas.append(f"não consegui atualizar a mensagem na lista ({exc.status})")
+
+    if nova_sigla != old_sigla:
+        nick_failures = 0
+        for member in guild.members:
+            atual = member.nick or ""
+            prefixo = atual.split("|", 1)[0].strip().upper() if "|" in atual else ""
+            if prefixo != old_sigla and not any(role.id in old_role_ids for role in member.roles):
+                continue
+            ok, _ = await set_nick(member, sigla=nova_sigla)
+            if not ok:
+                nick_failures += 1
+        if nick_failures:
+            falhas.append(f"não consegui atualizar o apelido de {nick_failures} membro(s)")
+
+    return True, falhas
+
+
+async def instalar_botoes_edicao_clan(bot, guild: discord.Guild) -> None:
+    state = bot.store.guild(guild.id)
+    if state.get("clan_edit_buttons_v1"):
+        return
+    clans = {
+        sigla: info for sigla, info in (await list_clans(bot, guild)).items()
+        if info.get("tipo") == "clan"
+        and sigla not in bot.store.guild(guild.id).get("removed_clans", [])
+    }
+    if not clans:
+        state["clan_edit_buttons_v1"] = True
+        bot.store.save()
+        return
+    anuncio_channel = get_channel(bot, guild, "clans-anuncios")
+    lista_channel = get_channel(bot, guild, "lista-de-clans")
+    if anuncio_channel is None:
+        log.warning("Não consegui instalar botões de edição: canal clans-anuncios ausente em %s", guild.name)
+        return
+
+    encontrados = {}
+    falhas = []
+    try:
+        async for message in anuncio_channel.history(limit=None):
+            if not message.embeds:
+                continue
+            embed = message.embeds[0]
+            if embed.footer.text != "WEST CENTRAL • Clan aprovado":
+                continue
+            match = re.match(r"^⚜ \[([A-Z0-9_-]{1,5})\]", embed.title or "")
+            if not match or match.group(1) not in clans:
+                continue
+            sigla = match.group(1)
+            encontrados[sigla] = message
+            has_button = any(
+                getattr(component, "custom_id", None) == "wc:clan:edit-announcement"
+                for row in message.components
+                for component in row.children
+            )
+            if not has_button:
+                try:
+                    await message.edit(view=ClanAnnouncementView())
+                except discord.HTTPException as exc:
+                    falhas.append(f"não consegui atualizar o anúncio [{sigla}] ({exc.status})")
+    except discord.HTTPException as exc:
+        log.warning("Não consegui ler os anúncios de clans em %s: %s", guild.name, exc)
+        return
+
+    listas = {}
+    if lista_channel:
+        try:
+            async for message in lista_channel.history(limit=None):
+                content = message.content or ""
+                for sigla in clans:
+                    if content.startswith(f"⚜ **[{sigla}] "):
+                        listas[sigla] = message
+        except discord.HTTPException as exc:
+            falhas.append(f"não consegui consultar a lista de clans ({exc.status})")
+
+    for sigla, registro in clans.items():
+        anuncio = encontrados.get(sigla)
+        if anuncio is None:
+            falhas.append(f"não encontrei o anúncio [{sigla}]")
+            continue
+        update_clan_message_ids(
+            guild,
+            sigla,
+            announcement_message_id=anuncio.id,
+            list_message_id=listas[sigla].id if sigla in listas else None,
+        )
+    if falhas:
+        log.warning("Botões de edição de clans pendentes em %s: %s", guild.name, "; ".join(falhas))
+        return
+    state["clan_edit_buttons_v1"] = True
+    bot.store.save()
 
 
 async def finalize_review(

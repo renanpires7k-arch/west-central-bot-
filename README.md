@@ -59,7 +59,7 @@ git push -u origin main
 | **Verificação** | Novato só vê `regras-west` e `verificar-se`. O botão **VERIFICAR-SE** dá o cargo **Membro**, libera os canais, o canal de verificação some e a boas-vindas é enviada |
 | **Cargos** | Botões de gênero (exclusivo), orientação e notificações. Clicou = adiciona, clicou de novo = remove |
 | **Cores** | 30 cargos de cor (nomes discretos `◦ Vermelho`…). Dois menus + botão de remover. Só **uma** cor por vez |
-| **Clans** | Botão → formulário em 2 etapas (o Discord limita modais a 5 campos) → vai para `aprovacoes` → **Aprovar/Recusar** → publica em `clans-anuncios` com botão para entrar no Discord do clan e dá o cargo **Clan Lider** |
+| **Clans** | Botão → formulário em 2 etapas → aprovação → anúncio em `clans-anuncios`; o líder registrado pode editar os dados pelo botão no anúncio, e a mudança da sigla atualiza cargos e apelidos |
 | **Parcerias** | Mesmo fluxo, com cargo **Parceiro** |
 | **Cargos de clan** | No canal `🏰 | Clan cargo`, membros verificados escolhem um clan aprovado, recebem o cargo `Clan • SIGLA` e têm o apelido atualizado |
 | **Anti-spam** | Flood (6 msgs/6s), mensagens repetidas, 5+ menções e convites de outros servidores → apaga e silencia 10 min. Staff é ignorada |
