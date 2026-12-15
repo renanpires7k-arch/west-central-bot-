@@ -170,6 +170,7 @@ CATEGORIES = [
             ("resenha", "💬", "member_chat", "Resenha da galera."),
             ("dúvidas-west", "❓", "member_chat", "Dúvidas sobre o jogo e sobre o servidor."),
             ("sugestões-west", "💡", "member_chat", "Sugestões para o servidor e para a comunidade."),
+            ("exposed", "🚨", "member_ro", "Exposed. Somente a staff (Ajudante ou acima) publica; só membros verificados veem."),
             ("comandos-bot", "🤖", "member_chat", "Use os comandos do bot aqui."),
         ],
     },
@@ -181,6 +182,7 @@ CATEGORIES = [
             ("parceria-clan", "🤝", "member_ro", "Peça uma parceria com a WEST CENTRAL."),
             ("clans-anuncios", "📣", "member_ro", "Clans e parcerias aprovados."),
             ("lista-de-clans", "📋", "member_ro", "Lista de todos os clans registrados."),
+            ("guerra-de-clãs", "⚔", "member_ro", "Anúncio de guerras entre clans. Líderes usam o botão do bot."),
         ],
     },
     {
