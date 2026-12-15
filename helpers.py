@@ -195,6 +195,8 @@ def register_clan(
     nome: str,
     kind: str,
     owner_id: int,
+    announcement_message_id: Optional[int] = None,
+    list_message_id: Optional[int] = None,
 ) -> None:
     """Salva ou atualiza um clan aprovado no arquivo JSON."""
     store = _load_clans_store()
@@ -208,20 +210,117 @@ def register_clan(
         "owner_id": owner_id,
         "updated_at": int(time.time()),
     }
+    if announcement_message_id:
+        store[guild_key][sigla_up]["announcement_message_id"] = announcement_message_id
+    if list_message_id:
+        store[guild_key][sigla_up]["list_message_id"] = list_message_id
     _save_clans_store(store)
+    if guild:
+        removidos = bot.store.guild(guild.id).setdefault("removed_clans", [])
+        if sigla_up in removidos:
+            removidos.remove(sigla_up)
+            bot.store.save()
 
 
-async def remove_clan(bot, guild: Optional[discord.Guild], sigla: str) -> bool:
-    """Remove um clan pela sigla. Retorna True se ele existia."""
+async def remove_clan(bot, guild: Optional[discord.Guild], sigla: str) -> tuple[bool, list[str]]:
+    """Remove um clan/parceria e seus anúncios; retorna sucesso e falhas de limpeza."""
     store = _load_clans_store()
     guild_key = str(guild.id) if guild else "global"
     clans = store.get(guild_key)
     if not isinstance(clans, dict):
-        return False
-    if clans.pop(sigla.strip().upper(), None) is None:
-        return False
-    _save_clans_store(store)
-    return True
+        return False, []
+    chave = sigla.strip().upper()
+    registro = clans.get(chave)
+    if registro is None:
+        return False, []
+
+    falhas = []
+    if guild is None:
+        clans.pop(chave, None)
+        _save_clans_store(store)
+        return True, falhas
+
+    tipo = registro.get("tipo", "clan")
+    guild_data = bot.store.guild(guild.id)
+    if tipo == "clan":
+        removidos = guild_data.setdefault("removed_clans", [])
+        if chave not in removidos:
+            removidos.append(chave)
+            bot.store.save()
+
+    anuncios = get_channel(bot, guild, "clans-anuncios")
+    lista = get_channel(bot, guild, "lista-de-clans")
+    footer = "WEST CENTRAL • Parceiro oficial" if tipo == "partner" else "WEST CENTRAL • Clan aprovado"
+    title_prefix = f"🤝 PARCERIA • [{chave}]" if tipo == "partner" else f"⚜ [{chave}]"
+    list_prefix = f"🤝 **[{chave}] " if tipo == "partner" else f"⚜ **[{chave}] "
+    canais = (
+        (anuncios, "announcement_message_id", True),
+        (lista, "list_message_id", False),
+    )
+    for channel, id_key, is_announcement in canais:
+        message_id = registro.get(id_key)
+        if message_id:
+            if channel is None:
+                falhas.append(f"canal associado à mensagem {message_id} não encontrado")
+                continue
+            try:
+                await channel.get_partial_message(int(message_id)).delete()
+            except discord.NotFound:
+                pass
+            except discord.HTTPException as exc:
+                falhas.append(f"não consegui apagar a mensagem {message_id} ({exc.status})")
+            continue
+
+        if channel is None:
+            continue
+        try:
+            async for message in channel.history(limit=None):
+                matches = (
+                    bool(message.embeds)
+                    and message.embeds[0].footer.text == footer
+                    and (message.embeds[0].title or "").startswith(title_prefix)
+                    if is_announcement
+                    else (message.content or "").startswith(list_prefix)
+                )
+                if matches:
+                    try:
+                        await message.delete()
+                    except discord.NotFound:
+                        pass
+                    except discord.HTTPException as exc:
+                        falhas.append(f"não consegui apagar uma mensagem em #{channel.name} ({exc.status})")
+        except discord.HTTPException as exc:
+            falhas.append(f"não consegui consultar #{channel.name} ({exc.status})")
+
+    if tipo == "clan":
+        roles_salvos = guild_data.setdefault("clan_roles", {})
+        role_id = roles_salvos.get(chave)
+        roles_to_delete = {}
+        if role_id:
+            role = guild.get_role(int(role_id))
+            if role:
+                roles_to_delete[role.id] = role
+            else:
+                roles_salvos.pop(chave, None)
+        for role in guild.roles:
+            if role.name == f"Clan • {chave}" or role.name == f"{chave} Membro":
+                roles_to_delete[role.id] = role
+        for role in roles_to_delete.values():
+            try:
+                await role.delete(reason=f"Clan {chave} removido da lista")
+                if role_id and role.id == int(role_id):
+                    roles_salvos.pop(chave, None)
+            except discord.NotFound:
+                if role_id and role.id == int(role_id):
+                    roles_salvos.pop(chave, None)
+            except discord.HTTPException as exc:
+                falhas.append(f"não consegui apagar o cargo `{role.name}` ({exc.status})")
+        bot.store.save()
+
+    if not falhas:
+        clans.pop(chave, None)
+        _save_clans_store(store)
+    return not falhas, falhas
 
 
 async def log_action(

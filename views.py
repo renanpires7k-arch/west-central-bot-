@@ -184,6 +184,8 @@ class VerifyModal(ui.Modal, title="Verificação • WEST CENTRAL"):
             return await finish_verification(interaction, nome, sigla_informada)
 
         clans = await list_clans(interaction.client, interaction.guild)
+        removidos = interaction.client.store.guild(interaction.guild.id).get("removed_clans", [])
+        clans = {sigla: info for sigla, info in clans.items() if sigla not in removidos}
         if not clans:  # ainda não há clans no servidor: verifica direto
             return await finish_verification(interaction, nome, None)
         await interaction.followup.send(
@@ -341,8 +343,13 @@ class ClanRoleView(ui.View):
         if membro_role is None or membro_role not in member.roles:
             return await reply(interaction, embed=error_embed("Verifique-se primeiro no canal de verificação."))
         clans = await list_clans(bot, guild)
+        removidos = bot.store.guild(guild.id).get("removed_clans", [])
         opcoes = sorted(
-            ((sigla, info) for sigla, info in clans.items() if info.get("tipo") == "clan"),
+            (
+                (sigla, info)
+                for sigla, info in clans.items()
+                if info.get("tipo") == "clan" and sigla not in removidos
+            ),
             key=lambda item: item[0],
         )
         if not opcoes:
@@ -653,15 +660,25 @@ async def finalize_review(
             if destino is None:
                 return await reply(interaction, embed=error_embed("O canal **clans-anuncios** não foi encontrado."))
             embed, view = build_public(kind, f, uid)
-            await destino.send(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
+            anuncio = await destino.send(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
             lista = get_channel(bot, guild, "lista-de-clans")
+            mensagem_lista = None
             if lista:
                 icone = "⚜" if kind == "clan" else "🤝"
-                await lista.send(
+                mensagem_lista = await lista.send(
                     f"{icone} **[{f['Sigla']}] {f['Nome do clan']}** — Líder: {f['Líder']}",
                     allowed_mentions=discord.AllowedMentions.none(),
                 )
-            register_clan(bot, guild, f["Sigla"], f["Nome do clan"], kind, uid)
+            register_clan(
+                bot,
+                guild,
+                f["Sigla"],
+                f["Nome do clan"],
+                kind,
+                uid,
+                announcement_message_id=anuncio.id,
+                list_message_id=mensagem_lista.id if mensagem_lista else None,
+            )
             role_key = "clan_lider" if kind == "clan" else "parceiro"
             role = get_role(bot, guild, role_key)
             solicitante = guild.get_member(uid)

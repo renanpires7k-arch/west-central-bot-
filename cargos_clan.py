@@ -27,6 +27,9 @@ async def sincronizar(bot, member: discord.Member) -> None:
     if member.bot:
         return
     sigla = sigla_do_apelido(member.nick)
+    removidos = bot.store.guild(member.guild.id).get("removed_clans", [])
+    if sigla in removidos:
+        sigla = None
     nome = f"{sigla} Membro" if sigla else None
     try:
         sobrando = [r for r in member.roles if CARGO_CLAN.fullmatch(r.name) and r.name != nome]

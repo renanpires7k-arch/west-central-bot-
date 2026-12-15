@@ -277,10 +277,28 @@ class WestGroup(app_commands.Group):
         if not interaction.user.guild_permissions.administrator:
             return await interaction.response.send_message("Apenas administradores.", ephemeral=True)
         await interaction.response.defer(ephemeral=True)
-        ok = await remove_clan(interaction.client, interaction.guild, sigla)
+        ok, falhas = await remove_clan(interaction.client, interaction.guild, sigla)
         if ok:
-            await log_action(interaction.client, interaction.guild, "🗑 Clan removido", f"{interaction.user.mention} removeu o clan **{sigla.upper()}** da lista.")
-        await interaction.followup.send(f"✅ Clan **{sigla.upper()}** removido." if ok else f"Não encontrei nenhum clan com a sigla **{sigla.upper()}**.", ephemeral=True)
+            await log_action(
+                interaction.client,
+                interaction.guild,
+                "🗑 Clan removido",
+                f"{interaction.user.mention} removeu o clan **{sigla.upper()}** da lista.",
+            )
+        if falhas:
+            await log_action(
+                interaction.client,
+                interaction.guild,
+                "⚠️ Limpeza do clan incompleta",
+                f"{interaction.user.mention} tentou remover **{sigla.upper()}**: {'; '.join(falhas)}",
+            )
+        resposta = f"✅ Clan **{sigla.upper()}** removido." if ok else (
+            f"Não encontrei o clan **{sigla.upper()}**."
+            if not falhas else
+            f"⚠️ **{sigla.upper()}** foi retirado das opções, mas a limpeza não terminou. "
+            f"Tente novamente: {'; '.join(falhas)}"
+        )
+        await interaction.followup.send(resposta, ephemeral=True)
 
     @app_commands.command(
         name="desverificar_todos",

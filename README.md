@@ -68,7 +68,7 @@ git push -u origin main
 | **Ranking de convites** | O painel mostra o top 5 por entradas atribuídas a convites; o histórico fica salvo no volume de dados |
 
 ### Comandos (opcionais)
-- `/painel` — abre um painel privado com as ferramentas administrativas: reset de verificação, remoção de clans por seleção, setup/status, anúncios, notícias e mensagens do bot.
+- `/painel` — abre um painel privado com as ferramentas administrativas: reset de verificação, remoção de clans por seleção (também limpa anúncios e cargos específicos), setup/status, anúncios, notícias e mensagens do bot.
 - `/convite` — gera seu link pessoal de convite; continua disponível para todos.
 - O painel administrativo segue a restrição atual do bot: somente `OWNER_ID` pode abri-lo.
 - Na primeira inicialização após esta atualização, o bot remove os avisos antigos de xingamento e tenta desmutar todos os membros que estiverem com timeout ativo no servidor configurado.

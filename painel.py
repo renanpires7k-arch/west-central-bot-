@@ -371,15 +371,27 @@ class ClanRemovalSelect(ui.Select):
 
         sigla = self.values[0]
         await interaction.response.defer()
-        ok = await remove_clan(interaction.client, interaction.guild, sigla)
+        ok, falhas = await remove_clan(interaction.client, interaction.guild, sigla)
         if not ok:
             clans = await _clans_removiveis(interaction.client, interaction.guild)
             view = ClanRemovalView(clans) if clans else ClanView()
             embed = view.embed() if isinstance(view, ClanRemovalView) else make_embed(
                 "🏰 CLANS", "Não há clans registrados para remover.", color=GOLD,
             )
+            content = f"ℹ️ O clan **{sigla}** não está mais registrado."
+            if falhas:
+                await log_action(
+                    interaction.client,
+                    interaction.guild,
+                    "⚠️ Limpeza do clan incompleta",
+                    f"{interaction.user.mention} tentou remover **{sigla}**: {'; '.join(falhas)}",
+                )
+                content = (
+                    f"⚠️ **{sigla}** saiu das opções, mas a limpeza não terminou. "
+                    f"Selecione-o novamente para tentar: {'; '.join(falhas)}"
+                )
             return await interaction.edit_original_response(
-                content=f"ℹ️ O clan **{sigla}** não está mais registrado.",
+                content=content,
                 embed=embed,
                 view=view,
             )
@@ -388,7 +400,8 @@ class ClanRemovalSelect(ui.Select):
             interaction.client,
             interaction.guild,
             "🗑 Clan removido",
-            f"{interaction.user.mention} removeu o clan **{sigla}** da lista.",
+            f"{interaction.user.mention} removeu o clan **{sigla}** da lista."
+            + (f" Falhas na limpeza: {'; '.join(falhas)}" if falhas else ""),
         )
         clans = await _clans_removiveis(interaction.client, interaction.guild)
         if clans:
