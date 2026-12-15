@@ -159,6 +159,11 @@ CATEGORIES = [
             ("escolher-cargos", "🎭", "member_ro", "Escolha seu gênero, orientação e notificações."),
             ("escolher-cor", "🎨", "member_ro", "Escolha a cor do seu nome."),
             ("boas-vindas", "👋", "member_ro", "Novos moradores da cidade."),
+            (
+                "clan-cargo", "🏰", "member_ro",
+                "Escolha um clan aprovado para receber o cargo e atualizar seu apelido.",
+                "🏰 | Clan cargo",
+            ),
         ],
     },
     {

@@ -17,13 +17,12 @@ import convites
 import guerra
 import painel
 import protecao
-import xingamentos
 from antispam import AntiSpam
 from data import BROWN, CATEGORIES, COLOR_KEYS, GENDER_KEYS, GOLD, GREEN, RED, ROLE_NAMES, SEP
 from helpers import get_channel, get_role, is_approver, log_action, make_embed, remove_clan
 from setup_guild import run_setup
 from storage import Store
-from views import ClanRegisterView, ColorView, PartnerView, ReviewView, RolesView, VerifyView
+from views import ClanRegisterView, ClanRoleView, ColorView, PartnerView, ReviewView, RolesView, VerifyView
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -80,14 +79,15 @@ class WestBot(commands.Bot):
 
     async def setup_hook(self):
         # Views persistentes: os botões continuam funcionando depois de reiniciar o bot.
-        for view in (VerifyView(), RolesView(), ColorView(), ClanRegisterView(), PartnerView(), ReviewView()):
+        for view in (
+            VerifyView(), RolesView(), ColorView(), ClanRegisterView(), ClanRoleView(), PartnerView(), ReviewView()
+        ):
             self.add_view(view)
         painel.instalar(self)
         protecao.instalar(self)
         cargos_clan.instalar(self)
         convites.instalar(self)
         guerra.instalar(self)
-        xingamentos.instalar(self)
 
         async def so_dono(interaction: discord.Interaction) -> bool:
             if interaction.command and interaction.command.qualified_name == "convite":
@@ -119,6 +119,39 @@ class WestBot(commands.Bot):
             log.error("SEM PERMISSÃO em %s. Convide o bot com a permissão de Administrador e coloque o cargo dele no topo.", guild.name)
         except Exception:
             log.exception("Erro no setup de %s", guild.name)
+        await self.limpar_punicoes_xingamentos(guild)
+
+    async def limpar_punicoes_xingamentos(self, guild: discord.Guild) -> None:
+        state = self.store.guild(guild.id)
+        avisos_removidos = state.pop("xingamentos", None) is not None
+        if avisos_removidos:
+            self.store.save()
+        if state.get("xingamentos_cleanup_done"):
+            return
+
+        desmutados = 0
+        falhas = 0
+        try:
+            async for member in guild.fetch_members(limit=None):
+                if not member.timed_out_until or member.timed_out_until <= discord.utils.utcnow():
+                    continue
+                try:
+                    await member.timeout(None, reason="Remoção de mutes antigos de xingamento")
+                    desmutados += 1
+                except discord.HTTPException as exc:
+                    falhas += 1
+                    log.warning("Não consegui desmutar %s em %s: %s", member, guild.name, exc)
+        except discord.HTTPException as exc:
+            falhas += 1
+            log.error("Não consegui listar todos os membros de %s para remover mutes antigos: %s", guild.name, exc)
+
+        if falhas == 0:
+            state["xingamentos_cleanup_done"] = True
+        self.store.save()
+        log.info(
+            "Limpeza de mutes antigos em %s: %s desmutado(s), %s falha(s), avisos antigos removidos=%s",
+            guild.name, desmutados, falhas, avisos_removidos,
+        )
 
     async def on_ready(self):
         log.info("Conectado como %s (%s servidor/es)", self.user, len(self.guilds))
@@ -248,84 +281,6 @@ class WestGroup(app_commands.Group):
         if ok:
             await log_action(interaction.client, interaction.guild, "🗑 Clan removido", f"{interaction.user.mention} removeu o clan **{sigla.upper()}** da lista.")
         await interaction.followup.send(f"✅ Clan **{sigla.upper()}** removido." if ok else f"Não encontrei nenhum clan com a sigla **{sigla.upper()}**.", ephemeral=True)
-
-    @app_commands.command(
-        name="ver_avisos",
-        description="Consulta quantos avisos de xingamento um membro tem.",
-    )
-    @app_commands.describe(membro="Membro cujos avisos serão consultados")
-    async def ver_avisos_cmd(self, interaction: discord.Interaction, membro: discord.Member):
-        if not is_approver(interaction.client, interaction.user):
-            return await interaction.response.send_message(
-                "Apenas moderadores, administradores ou aprovadores podem usar este comando.",
-                ephemeral=True,
-            )
-
-        avisos = xingamentos.consultar_avisos(
-            interaction.client,
-            interaction.guild.id,
-            membro.id,
-        )
-        await interaction.response.send_message(
-            f"📊 {membro.mention} tem **{avisos}/{xingamentos.LIMITE - 1}** "
-            "aviso(s) de xingamento registrado(s).",
-            ephemeral=True,
-        )
-
-    @app_commands.command(
-        name="remover_xingamento",
-        description="Remove aviso(s) de xingamento de um membro.",
-    )
-    @app_commands.describe(
-        membro="Membro que terá o aviso removido",
-        quantidade="Quantos avisos remover (0 remove todos)",
-        tirar_mute="Também remove o mute ativo se o membro estiver silenciado",
-    )
-    async def remover_xingamento_cmd(
-        self,
-        interaction: discord.Interaction,
-        membro: discord.Member,
-        quantidade: app_commands.Range[int, 0, 50] = 1,
-        tirar_mute: bool = False,
-    ):
-        if not is_approver(interaction.client, interaction.user):
-            return await interaction.response.send_message(
-                "Apenas moderadores, administradores ou aprovadores podem usar este comando.",
-                ephemeral=True,
-            )
-
-        await interaction.response.defer(ephemeral=True)
-        removidos, mute_removido = await xingamentos.remover_aviso(
-            interaction.client,
-            interaction.guild,
-            membro.id,
-            quantidade=quantidade,
-            remover_mute=tirar_mute,
-        )
-
-        if not removidos and not mute_removido:
-            return await interaction.followup.send(
-                f"ℹ️ {membro.mention} não tinha avisos de xingamento registrados.",
-                ephemeral=True,
-            )
-
-        partes = []
-        if removidos:
-            partes.append(f"**{removidos}** aviso(s) removido(s)")
-        if mute_removido:
-            partes.append("mute removido")
-
-        await log_action(
-            interaction.client,
-            interaction.guild,
-            "🧹 Aviso de xingamento removido",
-            f"{interaction.user.mention} aplicou ({', '.join(partes)}) para {membro.mention}.",
-            color=GREEN,
-        )
-        await interaction.followup.send(
-            f"✅ {membro.mention}: {', '.join(partes)}.",
-            ephemeral=True,
-        )
 
     @app_commands.command(
         name="desverificar_todos",

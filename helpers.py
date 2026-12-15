@@ -111,6 +111,27 @@ def get_role(bot, guild: Optional[discord.Guild], key: str) -> Optional[discord.
     return None
 
 
+async def ensure_clan_role(bot, guild: discord.Guild, sigla: str) -> discord.Role:
+    """Obtém ou cria o cargo sem permissões associado a uma sigla de clan."""
+    chave = sigla.strip().upper()
+    roles_salvos = bot.store.guild(guild.id).setdefault("clan_roles", {})
+    role_id = roles_salvos.get(chave)
+    role = guild.get_role(int(role_id)) if role_id else None
+    if role is None:
+        nome = f"Clan • {chave}"
+        role = discord.utils.get(guild.roles, name=nome)
+        if role is None or role.permissions.value != 0:
+            role = await guild.create_role(
+                name=nome,
+                colour=discord.Colour(0xA0522D),
+                permissions=discord.Permissions.none(),
+                reason=f"Cargo do clan {chave} — WEST CENTRAL",
+            )
+        roles_salvos[chave] = role.id
+        bot.store.save()
+    return role
+
+
 def is_approver(bot, member: discord.abc.User) -> bool:
     """Verifica se o usuário pode aprovar ou recusar clans e parcerias."""
     if not isinstance(member, discord.Member):

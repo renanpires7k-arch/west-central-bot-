@@ -8,9 +8,8 @@ import discord
 from discord import app_commands, ui
 
 import convites
-import xingamentos
 from data import (
-    CATEGORIES, COLOR_KEYS, GOLD, GREEN, GENDER_KEYS, ROLE_NAMES,
+    CATEGORIES, COLOR_KEYS, GOLD, GENDER_KEYS, ROLE_NAMES,
 )
 from helpers import get_channel, get_role, is_approver, log_action, make_embed, remove_clan
 from setup_guild import run_setup
@@ -22,7 +21,7 @@ def _main_embed() -> discord.Embed:
     return make_embed(
         "🧭 PAINEL DA WEST CENTRAL",
         "Use os botões para acessar as ferramentas administrativas.\n\n"
-        "**Moderação:** consultar e remover avisos; resetar verificações.\n"
+        "**Moderação:** resetar verificações.\n"
         "**Servidor:** executar setup e conferir o status.\n"
         "**Clans:** remover um clan da lista.\n"
         "**Publicações:** anúncios, notícias e mensagens do bot.\n"
@@ -57,18 +56,6 @@ def _status_text(bot, guild: discord.Guild) -> str:
     return "\n".join(lines)
 
 
-def _warning_records(bot, guild: discord.Guild) -> list[tuple[int, int]]:
-    data = bot.store.guild(guild.id).get("xingamentos", {})
-    return sorted(
-        (
-            (int(user_id), max(0, int(count)))
-            for user_id, count in data.items()
-            if int(count) > 0
-        ),
-        key=lambda item: (-item[1], item[0]),
-    )
-
-
 def _is_admin(interaction: discord.Interaction) -> bool:
     return interaction.user.guild_permissions.administrator
 
@@ -77,15 +64,10 @@ class PanelView(ui.View):
     def __init__(self):
         super().__init__(timeout=900)
 
-    @ui.button(label="Xingamentos", emoji="⚠️", style=discord.ButtonStyle.danger, row=0)
-    async def warnings(self, interaction: discord.Interaction, button: ui.Button):
-        view = WarningsView(interaction.client, interaction.guild)
-        await interaction.response.edit_message(embed=view.embed(), view=view)
-
     @ui.button(label="Moderação", emoji="🛡️", row=0)
     async def moderation(self, interaction: discord.Interaction, button: ui.Button):
         await interaction.response.edit_message(
-            embed=make_embed("🛡️ MODERAÇÃO", "Gerencie verificações e avisos.", color=GOLD),
+            embed=make_embed("🛡️ MODERAÇÃO", "Gerencie verificações.", color=GOLD),
             view=ModerationView(),
         )
 
@@ -141,152 +123,6 @@ class InviteRankingView(ui.View):
     def __init__(self):
         super().__init__(timeout=900)
         self.add_item(BackButton())
-
-
-class WarningsSelect(ui.Select):
-    def __init__(self, view: WarningsView):
-        start = view.page * 25
-        records = view.records[start:start + 25]
-        options = []
-        for user_id, count in records:
-            member = view.guild.get_member(user_id)
-            label = member.display_name if member else f"Usuário {user_id}"
-            options.append(discord.SelectOption(
-                label=f"{label} • {count} aviso(s)"[:100],
-                value=str(user_id),
-                description=f"ID {user_id}",
-                default=view.selected_user == user_id,
-            ))
-        super().__init__(
-            placeholder="Selecione um membro com avisos",
-            min_values=1,
-            max_values=1,
-            options=options,
-            row=0,
-        )
-
-    async def callback(self, interaction: discord.Interaction):
-        self.view.selected_user = int(self.values[0])
-        await interaction.response.edit_message(embed=self.view.embed(), view=self.view)
-
-
-class WarningActionButton(ui.Button):
-    def __init__(self, label: str, amount: int, *, clear_mute: bool = False):
-        super().__init__(
-            label=label,
-            style=discord.ButtonStyle.danger if amount == 0 or clear_mute else discord.ButtonStyle.secondary,
-            row=1,
-        )
-        self.amount = amount
-        self.clear_mute = clear_mute
-
-    async def callback(self, interaction: discord.Interaction):
-        view: WarningsView = self.view
-        if not is_approver(interaction.client, interaction.user):
-            return await interaction.response.send_message(
-                "Apenas moderadores, administradores ou aprovadores podem alterar avisos.",
-                ephemeral=True,
-            )
-        if view.selected_user is None:
-            return await interaction.response.send_message(
-                "Selecione um membro na lista primeiro.",
-                ephemeral=True,
-            )
-
-        await interaction.response.defer()
-        removidos, mute_removido = await xingamentos.remover_aviso(
-            interaction.client,
-            interaction.guild,
-            view.selected_user,
-            quantidade=self.amount,
-            remover_mute=self.clear_mute,
-        )
-        if not removidos and not mute_removido:
-            detalhe = (
-                "Esse membro não tem avisos registrados nem mute ativo."
-                if self.clear_mute
-                else "Esse membro não tem avisos registrados."
-            )
-            return await interaction.edit_original_response(
-                content=detalhe,
-                embed=view.embed(),
-                view=view,
-            )
-
-        partes = []
-        if removidos:
-            partes.append(f"{removidos} aviso(s) removido(s)")
-        if mute_removido:
-            partes.append("mute removido")
-        membro = interaction.guild.get_member(view.selected_user)
-        mention = membro.mention if membro else f"<@{view.selected_user}>"
-        updated = WarningsView(interaction.client, interaction.guild)
-        await interaction.edit_original_response(
-            content=f"✅ {mention}: {', '.join(partes)}.",
-            embed=updated.embed(),
-            view=updated,
-        )
-        await log_action(
-            interaction.client,
-            interaction.guild,
-            "🧹 Aviso de xingamento removido",
-            f"{interaction.user.mention} aplicou ({', '.join(partes)}) para {mention}.",
-            color=GREEN,
-        )
-
-
-class WarningPageButton(ui.Button):
-    def __init__(self, label: str, delta: int):
-        super().__init__(label=label, style=discord.ButtonStyle.secondary, row=2)
-        self.delta = delta
-
-    async def callback(self, interaction: discord.Interaction):
-        view: WarningsView = self.view
-        pages = max(1, (len(view.records) + 24) // 25)
-        view.page = (view.page + self.delta) % pages
-        view.selected_user = None
-        updated = WarningsView(interaction.client, interaction.guild, page=view.page)
-        await interaction.response.edit_message(embed=updated.embed(), view=updated)
-
-
-class WarningsView(ui.View):
-    def __init__(self, bot, guild: discord.Guild, *, page: int = 0, selected_user: int | None = None):
-        super().__init__(timeout=900)
-        self.bot = bot
-        self.guild = guild
-        self.records = _warning_records(bot, guild)
-        self.page = page
-        self.selected_user = selected_user
-        if self.records:
-            self.add_item(WarningsSelect(self))
-            self.add_item(WarningActionButton("Remover 1", 1))
-            self.add_item(WarningActionButton("Remover 2", 2))
-            self.add_item(WarningActionButton("Zerar avisos", 0))
-            self.add_item(WarningActionButton("Zerar + desmutar", 0, clear_mute=True))
-            pages = (len(self.records) + 24) // 25
-            if pages > 1:
-                self.add_item(WarningPageButton("Página anterior", -1))
-                self.add_item(WarningPageButton("Próxima página", 1))
-        self.add_item(BackButton())
-
-    def embed(self) -> discord.Embed:
-        if not self.records:
-            description = "Nenhum membro tem avisos de xingamento registrados."
-        else:
-            start = self.page * 25
-            current = self.records[start:start + 25]
-            linhas = []
-            for user_id, count in current:
-                member = self.guild.get_member(user_id)
-                nome = member.display_name if member else f"Usuário {user_id}"
-                linhas.append(f"• **{nome}** (<@{user_id}>): **{count}/{xingamentos.LIMITE - 1}**")
-            description = "\n".join(linhas)
-            pages = (len(self.records) + 24) // 25
-            description += f"\n\nPágina **{self.page + 1}/{pages}** • selecione alguém e escolha a ação."
-            if self.selected_user is not None:
-                count = dict(self.records).get(self.selected_user, 0)
-                description += f"\nSelecionado: <@{self.selected_user}> • **{count}** aviso(s)."
-        return make_embed("⚠️ AVISOS DE XINGAMENTO", description, color=GOLD)
 
 
 class ServerView(ui.View):

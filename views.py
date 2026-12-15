@@ -14,8 +14,8 @@ from data import (
     ROLE_BUTTONS, ROLE_NAMES,
 )
 from helpers import (
-    clean_name, get_channel, get_role, is_approver, list_clans, log_action, make_embed,
-    register_clan, set_nick,
+    clean_name, ensure_clan_role, get_channel, get_role, is_approver, list_clans, log_action,
+    make_embed, register_clan, set_nick,
 )
 
 log = logging.getLogger("west")
@@ -208,6 +208,151 @@ class VerifyView(ui.View):
         if membro in member.roles:
             return await reply(interaction, embed=make_embed("✅ Você já está verificado!", "Aproveite a cidade, parceiro. 🤠", color=GREEN))
         await interaction.response.send_modal(VerifyModal())
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# CARGO E APELIDO DO CLAN
+# ══════════════════════════════════════════════════════════════════════════════
+class ClanRoleSelect(ui.Select):
+    def __init__(self, clans: list[tuple[str, dict]], page: int):
+        start = page * 25
+        options = [
+            discord.SelectOption(
+                label=f"[{sigla}] {info['nome']}"[:100],
+                value=sigla,
+                description="Clan aprovado",
+                emoji="🏰",
+            )
+            for sigla, info in clans[start:start + 25]
+        ]
+        super().__init__(
+            placeholder="Escolha seu clan",
+            min_values=1,
+            max_values=1,
+            options=options,
+            row=0,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        bot, guild, member = interaction.client, interaction.guild, interaction.user
+        membro_role = get_role(bot, guild, "membro")
+        if membro_role is None or membro_role not in member.roles:
+            return await reply(interaction, embed=error_embed("Verifique-se primeiro no canal de verificação."))
+
+        sigla = self.values[0]
+        clans = await list_clans(bot, guild)
+        info = clans.get(sigla)
+        if not info or info.get("tipo") != "clan":
+            return await reply(interaction, embed=error_embed("Esse clan não está mais disponível. Abra a lista novamente."))
+
+        await interaction.response.defer()
+        try:
+            role = await ensure_clan_role(bot, guild, sigla)
+            if role not in member.roles:
+                await member.add_roles(role, reason=f"Escolha do clan {sigla}")
+        except discord.HTTPException as exc:
+            log.warning("Não consegui dar o cargo do clan %s para %s: %s", sigla, member, exc)
+            return await reply(interaction, embed=error_embed("Não consegui atribuir o cargo do clan. Avise a administração."))
+
+        roles_salvos = bot.store.guild(guild.id).get("clan_roles", {})
+        antigos = [
+            antigo
+            for outra_sigla, role_id in roles_salvos.items()
+            if outra_sigla != sigla
+            and (antigo := guild.get_role(int(role_id))) is not None
+            and antigo in member.roles
+        ]
+        cargos_antigos_removidos = True
+        if antigos:
+            try:
+                await member.remove_roles(*antigos, reason=f"Troca para o clan {sigla}")
+            except discord.HTTPException as exc:
+                cargos_antigos_removidos = False
+                log.warning("Não consegui remover cargos de clan antigos de %s: %s", member, exc)
+
+        nick_ok, nick = await set_nick(member, sigla=sigla)
+        partes = [f"cargo **{role.name}** atribuído"]
+        if cargos_antigos_removidos and antigos:
+            partes.append("cargo anterior removido")
+        elif antigos:
+            partes.append("não consegui remover o cargo anterior")
+        partes.append(f"apelido atualizado para **{nick}**" if nick_ok else f"não consegui mudar o apelido (use **{nick}**)")
+
+        await interaction.edit_original_response(
+            content=f"✅ Clan **[{sigla}] {info['nome']}** selecionado: " + "; ".join(partes) + ".",
+            embed=None,
+            view=None,
+        )
+        await log_action(
+            bot,
+            guild,
+            "🏰 Clan selecionado",
+            f"{member.mention} escolheu **[{sigla}] {info['nome']}**; {', '.join(partes)}.",
+            color=GREEN,
+        )
+
+
+class ClanRolePageButton(ui.Button):
+    def __init__(self, label: str, delta: int):
+        super().__init__(label=label, style=discord.ButtonStyle.secondary, row=1)
+        self.delta = delta
+
+    async def callback(self, interaction: discord.Interaction):
+        view: ClanRoleSelectView = self.view
+        pages = (len(view.clans) + 24) // 25
+        page = (view.page + self.delta) % pages
+        updated = ClanRoleSelectView(view.clans, page)
+        await interaction.response.edit_message(embed=updated.embed(), view=updated)
+
+
+class ClanRoleSelectView(ui.View):
+    def __init__(self, clans: list[tuple[str, dict]], page: int = 0):
+        super().__init__(timeout=300)
+        self.clans = clans
+        self.page = page
+        self.add_item(ClanRoleSelect(clans, page))
+        if len(clans) > 25:
+            self.add_item(ClanRolePageButton("Página anterior", -1))
+            self.add_item(ClanRolePageButton("Próxima página", 1))
+
+    def embed(self) -> discord.Embed:
+        pages = (len(self.clans) + 24) // 25
+        return make_embed(
+            "🏰 ESCOLHA SEU CLAN",
+            "Selecione um clan aprovado. O bot dará o cargo correspondente e atualizará seu apelido.\n"
+            f"Página **{self.page + 1}/{pages}**.",
+            color=GOLD,
+        )
+
+
+class ClanRoleView(ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @ui.button(
+        label="Escolher meu clan",
+        emoji="🏰",
+        style=discord.ButtonStyle.primary,
+        custom_id="wc:clan:choose-role",
+    )
+    async def choose(self, interaction: discord.Interaction, button: ui.Button):
+        bot, guild, member = interaction.client, interaction.guild, interaction.user
+        membro_role = get_role(bot, guild, "membro")
+        if membro_role is None or membro_role not in member.roles:
+            return await reply(interaction, embed=error_embed("Verifique-se primeiro no canal de verificação."))
+        clans = await list_clans(bot, guild)
+        opcoes = sorted(
+            ((sigla, info) for sigla, info in clans.items() if info.get("tipo") == "clan"),
+            key=lambda item: item[0],
+        )
+        if not opcoes:
+            return await reply(interaction, embed=error_embed("Ainda não há clans aprovados para escolher."))
+        view = ClanRoleSelectView(opcoes)
+        await interaction.response.send_message(
+            embed=view.embed(),
+            view=view,
+            ephemeral=True,
+        )
 
 
 # ══════════════════════════════════════════════════════════════════════════════

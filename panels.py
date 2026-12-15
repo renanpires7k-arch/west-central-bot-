@@ -6,7 +6,7 @@ import discord
 
 from data import BEIGE, BROWN, COLORS, FOOTER, GOLD, LINE, RULES
 from helpers import get_channel, make_embed
-from views import ClanRegisterView, ColorView, RolesView, VerifyView
+from views import ClanRegisterView, ClanRoleView, ColorView, RolesView, VerifyView
 
 ORANGE = 0xE67E22
 
@@ -83,6 +83,18 @@ def build_clan(bot, guild):
     return embed, ClanRegisterView()
 
 
+def build_clan_roles(bot, guild):
+    embed = make_embed(
+        "🏰 ESCOLHA SEU CLAN",
+        f"{LINE}\nSelecione um clan aprovado no botão abaixo.\n"
+        "O bot atribui o cargo do clan e atualiza seu apelido para `SIGLA | Seu nome`.\n"
+        "Escolher outro clan troca o cargo anterior.\n"
+        f"{LINE}",
+        color=GOLD, footer=footer_for("Cargos de Clan"),
+    )
+    return embed, ClanRoleView()
+
+
 def build_mobile_opt(bot, guild):
     embed = make_embed(
         "📱・OTIMIZAÇÃO MOBILE | WESTBOUND",
@@ -126,5 +138,6 @@ PANELS = [
     ("escolher-cargos", "Cargos", build_roles),
     ("escolher-cor", "Cores", build_colors),
     ("registrar-clan", "Registro de Clans", build_clan),
+    ("clan-cargo", "Cargos de Clan", build_clan_roles),
     ("otimizacao-mobile", "Otimização Mobile", build_mobile_opt),
 ]

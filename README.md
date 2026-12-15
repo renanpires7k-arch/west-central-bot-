@@ -61,16 +61,17 @@ git push -u origin main
 | **Cores** | 30 cargos de cor (nomes discretos `◦ Vermelho`…). Dois menus + botão de remover. Só **uma** cor por vez |
 | **Clans** | Botão → formulário em 2 etapas (o Discord limita modais a 5 campos) → vai para `aprovacoes` → **Aprovar/Recusar** → publica em `clans-anuncios` com botão para entrar no Discord do clan e dá o cargo **Clan Lider** |
 | **Parcerias** | Mesmo fluxo, com cargo **Parceiro** |
-| **Filtro de xingamentos** | Cada mensagem com xingamento conta imediatamente; os dois primeiros avisos são registrados e o terceiro aplica mute de 1 hora. O filtro não atua em `🔞 | Conversa liberada` |
+| **Cargos de clan** | No canal `🏰 | Clan cargo`, membros verificados escolhem um clan aprovado, recebem o cargo `Clan • SIGLA` e têm o apelido atualizado |
 | **Anti-spam** | Flood (6 msgs/6s), mensagens repetidas, 5+ menções e convites de outros servidores → apaga e silencia 10 min. Staff é ignorada |
 | **Logs** | Entradas, saídas, expulsões, banimentos, verificações, aprovações, anti-spam, cargos/canais apagados → `logs-admin` |
 | **Booster** | Quem dá boost no servidor recebe o cargo **Booster** automaticamente |
 | **Ranking de convites** | O painel mostra o top 5 por entradas atribuídas a convites; o histórico fica salvo no volume de dados |
 
 ### Comandos (opcionais)
-- `/painel` — abre um painel privado com as ferramentas administrativas: avisos de xingamento, reset de verificação, clans, setup/status, anúncios, notícias e mensagens do bot.
+- `/painel` — abre um painel privado com as ferramentas administrativas: reset de verificação, clans, setup/status, anúncios, notícias e mensagens do bot.
 - `/convite` — gera seu link pessoal de convite; continua disponível para todos.
 - O painel administrativo segue a restrição atual do bot: somente `OWNER_ID` pode abri-lo.
+- Na primeira inicialização após esta atualização, o bot remove os avisos antigos de xingamento e tenta desmutar todos os membros que estiverem com timeout ativo no servidor configurado.
 
 ## 5) Detalhes que você deve saber
 
