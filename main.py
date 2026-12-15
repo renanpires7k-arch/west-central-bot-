@@ -487,4 +487,3 @@ if __name__ == "__main__":
     if not token:
         sys.exit("❌ Defina a variável de ambiente DISCORD_TOKEN (veja o README).")
     bot.run(token, log_handler=None)
-```[cite: 1]
