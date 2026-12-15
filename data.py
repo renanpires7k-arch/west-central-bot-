@@ -166,6 +166,8 @@ CATEGORIES = [
             ("chat-west", "💬", "member_chat", "Bate-papo principal da comunidade."),
             ("conversa-geral", "🗣", "member_chat", "Assuntos gerais, fora do Westbound também."),
             ("mídia-west", "📸", "member_chat", "Prints, clipes e vídeos do Westbound."),
+            ("midias-imagens", "📸", "member_chat", "Imagens e mídias da comunidade."),
+            ("resenha", "💬", "member_chat", "Resenha da galera."),
             ("dúvidas-west", "❓", "member_chat", "Dúvidas sobre o jogo e sobre o servidor."),
             ("sugestões-west", "💡", "member_chat", "Sugestões para o servidor e para a comunidade."),
             ("comandos-bot", "🤖", "member_chat", "Use os comandos do bot aqui."),
@@ -176,7 +178,8 @@ CATEGORIES = [
         "kind": "member_ro",
         "channels": [
             ("registrar-clan", "📝", "member_ro", "Registre o seu clan na WEST CENTRAL."),
-            ("clans-anuncios", "📣", "member_ro", "Clans aprovados."),
+            ("parceria-clan", "🤝", "member_ro", "Peça uma parceria com a WEST CENTRAL."),
+            ("clans-anuncios", "📣", "member_ro", "Clans e parcerias aprovados."),
             ("lista-de-clans", "📋", "member_ro", "Lista de todos os clans registrados."),
         ],
     },
