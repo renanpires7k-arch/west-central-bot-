@@ -141,6 +141,7 @@ CATEGORIES = [
         "name": "『 CENTRAL DE INFORMAÇÕES 』",
         "kind": "member_ro",
         "channels": [
+            ("noticias", "📰", "member_ro", "Notícias da WEST CENTRAL."),
             ("avisos-central", "📢", "member_ro", "Avisos oficiais da WEST CENTRAL."),
             ("regras-west", "📜", "rules", "Regras da WEST CENTRAL. Leia antes de se verificar."),
             ("atualizações-west", "🤠", "member_ro", "Novidades e atualizações do Westbound."),
