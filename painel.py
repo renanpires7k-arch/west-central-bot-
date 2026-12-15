@@ -11,7 +11,7 @@ import convites
 from data import (
     CATEGORIES, COLOR_KEYS, GOLD, GENDER_KEYS, ROLE_NAMES,
 )
-from helpers import get_channel, get_role, is_approver, log_action, make_embed, remove_clan
+from helpers import get_channel, get_role, is_approver, list_clans, log_action, make_embed, remove_clan
 from setup_guild import run_setup
 
 log = logging.getLogger("west")
@@ -316,36 +316,136 @@ class ClanView(ui.View):
     def __init__(self):
         super().__init__(timeout=900)
 
-    @ui.button(label="Remover clan", emoji="🗑️", style=discord.ButtonStyle.danger, row=0)
+    @ui.button(label="Selecionar clan para remover", emoji="🗑️", style=discord.ButtonStyle.danger, row=0)
     async def remove(self, interaction: discord.Interaction, button: ui.Button):
         if not _is_admin(interaction):
             return await interaction.response.send_message("Apenas administradores.", ephemeral=True)
-        await interaction.response.send_modal(RemoveClanModal())
+        clans = await _clans_removiveis(interaction.client, interaction.guild)
+        if not clans:
+            return await interaction.response.edit_message(
+                embed=make_embed("🏰 CLANS", "Não há clans registrados para remover.", color=GOLD),
+                view=self,
+            )
+        view = ClanRemovalView(clans)
+        await interaction.response.edit_message(
+            embed=view.embed(),
+            view=view,
+        )
 
     @ui.button(label="Voltar ao painel", emoji="↩️", row=4)
     async def back(self, interaction: discord.Interaction, button: ui.Button):
         await interaction.response.edit_message(embed=_main_embed(), view=PanelView())
 
 
-class RemoveClanModal(ui.Modal, title="Remover clan"):
-    sigla = ui.TextInput(label="Sigla do clan", placeholder="Ex.: TSV", min_length=1, max_length=5)
+async def _clans_removiveis(bot, guild: discord.Guild) -> list[tuple[str, dict]]:
+    clans = await list_clans(bot, guild)
+    return sorted(
+        ((sigla, info) for sigla, info in clans.items() if info.get("tipo") == "clan"),
+        key=lambda item: item[0],
+    )
 
-    async def on_submit(self, interaction: discord.Interaction):
+
+class ClanRemovalSelect(ui.Select):
+    def __init__(self, clans: list[tuple[str, dict]], page: int):
+        start = page * 25
+        options = [
+            discord.SelectOption(
+                label=f"[{sigla}] {info.get('nome', sigla)}"[:100],
+                value=sigla,
+                description="Remover este clan da lista",
+                emoji="🏰",
+            )
+            for sigla, info in clans[start:start + 25]
+        ]
+        super().__init__(
+            placeholder="Escolha o clan que deseja remover",
+            min_values=1,
+            max_values=1,
+            options=options,
+            row=0,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
         if not _is_admin(interaction):
             return await interaction.response.send_message("Apenas administradores.", ephemeral=True)
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        sigla = self.sigla.value.strip().upper()
+
+        sigla = self.values[0]
+        await interaction.response.defer()
         ok = await remove_clan(interaction.client, interaction.guild, sigla)
-        if ok:
-            await log_action(
-                interaction.client,
-                interaction.guild,
-                "🗑 Clan removido",
-                f"{interaction.user.mention} removeu o clan **{sigla}** da lista.",
+        if not ok:
+            clans = await _clans_removiveis(interaction.client, interaction.guild)
+            view = ClanRemovalView(clans) if clans else ClanView()
+            embed = view.embed() if isinstance(view, ClanRemovalView) else make_embed(
+                "🏰 CLANS", "Não há clans registrados para remover.", color=GOLD,
             )
-        await interaction.followup.send(
-            f"✅ Clan **{sigla}** removido." if ok else f"Não encontrei o clan **{sigla}**.",
-            ephemeral=True,
+            return await interaction.edit_original_response(
+                content=f"ℹ️ O clan **{sigla}** não está mais registrado.",
+                embed=embed,
+                view=view,
+            )
+
+        await log_action(
+            interaction.client,
+            interaction.guild,
+            "🗑 Clan removido",
+            f"{interaction.user.mention} removeu o clan **{sigla}** da lista.",
+        )
+        clans = await _clans_removiveis(interaction.client, interaction.guild)
+        if clans:
+            view = ClanRemovalView(clans)
+            embed = view.embed()
+        else:
+            view = ClanView()
+            embed = make_embed("🏰 CLANS", "Todos os clans foram removidos.", color=GOLD)
+        await interaction.edit_original_response(
+            content=f"✅ Clan **{sigla}** removido. Selecione outro para continuar.",
+            embed=embed,
+            view=view,
+        )
+
+
+class ClanRemovalPageButton(ui.Button):
+    def __init__(self, label: str, delta: int):
+        super().__init__(label=label, style=discord.ButtonStyle.secondary, row=1)
+        self.delta = delta
+
+    async def callback(self, interaction: discord.Interaction):
+        view: ClanRemovalView = self.view
+        pages = (len(view.clans) + 24) // 25
+        page = (view.page + self.delta) % pages
+        updated = ClanRemovalView(view.clans, page)
+        await interaction.response.edit_message(embed=updated.embed(), view=updated)
+
+
+class ClanRemovalView(ui.View):
+    def __init__(self, clans: list[tuple[str, dict]], page: int = 0):
+        super().__init__(timeout=900)
+        self.clans = clans
+        self.page = page
+        self.add_item(ClanRemovalSelect(clans, page))
+        if len(clans) > 25:
+            self.add_item(ClanRemovalPageButton("Página anterior", -1))
+            self.add_item(ClanRemovalPageButton("Próxima página", 1))
+        self.add_item(BackToClansButton())
+
+    def embed(self) -> discord.Embed:
+        pages = (len(self.clans) + 24) // 25
+        return make_embed(
+            "🗑️ REMOVER CLAN",
+            "Selecione um clan para removê-lo da lista de clans registrados.\n"
+            f"Página **{self.page + 1}/{pages}**.",
+            color=GOLD,
+        )
+
+
+class BackToClansButton(ui.Button):
+    def __init__(self):
+        super().__init__(label="Voltar", emoji="↩️", style=discord.ButtonStyle.secondary, row=4)
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.edit_message(
+            embed=make_embed("🏰 CLANS", "Selecione um clan registrado para removê-lo.", color=GOLD),
+            view=ClanView(),
         )
 
 
