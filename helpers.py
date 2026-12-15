@@ -1,4 +1,3 @@
-"""Funções auxiliares: embeds, cargos, canais, apelidos, clans e logs."""
 from __future__ import annotations
 
 import json
@@ -11,7 +10,6 @@ from typing import Optional
 
 import discord
 
-import storage
 from data import BEIGE, FOOTER, GOLD, ROLE_NAMES, SEP
 
 log = logging.getLogger("west")
@@ -19,21 +17,17 @@ CLANS_FILE = "clans.json"
 
 
 def _read_json(path: str, default):
-    if hasattr(storage, "load_json"):
-        return storage.load_json(path, default=default)
     if not os.path.exists(path):
         return default
     try:
         with open(path, "r", encoding="utf-8") as f:
             return json.load(f)
-    except (OSError, json.JSONDecodeError):
+    except (OSError, json.JSONDecodeError) as exc:
+        log.warning("Falha ao ler %s: %s", path, exc)
         return default
 
 
 def _write_json(path: str, data) -> None:
-    if hasattr(storage, "save_json"):
-        storage.save_json(path, data)
-        return
     pasta = os.path.dirname(path)
     if pasta:
         os.makedirs(pasta, exist_ok=True)
@@ -124,9 +118,8 @@ def is_approver(bot, member: discord.abc.User) -> bool:
     nomes_cargos = {r.name.strip().lower() for r in member.roles}
     if {"administrador", "admin", "moderador", "mod", "pires"} & nomes_cargos:
         return True
-    if "pires" in member.display_name.lower() or member.name.lower() == "renanpires7k":
-        return True
-    return False
+    # O nome de usuário é único; o apelido não é usado porque qualquer um pode mudar
+    return member.name.lower() == "renanpires7k"
 
 
 async def set_nick(
