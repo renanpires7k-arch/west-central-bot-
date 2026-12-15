@@ -101,6 +101,7 @@ ROLES_BELOW = [
     _role("membro", "Membro", 0xD2B48C),
     _role("homem", "Homem"),
     _role("mulher", "Mulher"),
+    _role("heterossexual", "Heterossexual"),
     _role("homossexual", "Homossexual"),
     _role("bissexual", "Bissexual"),
     _role("pansexual", "Pansexual"),
@@ -121,6 +122,7 @@ APPROVER_KEYS = ["mod", "admin", "pires"]  # podem aprovar clans/parcerias
 ROLE_BUTTONS = [
     ("homem", "Homem", "👨", "gender"),
     ("mulher", "Mulher", "👩", "gender"),
+    ("heterossexual", "Heterossexual", "💙", "orientation"),
     ("homossexual", "Homossexual", "🌈", "orientation"),
     ("bissexual", "Bissexual", "💖", "orientation"),
     ("pansexual", "Pansexual", "💛", "orientation"),
