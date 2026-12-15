@@ -35,7 +35,9 @@ def build_verify(bot, guild):
         f"Para entrar na cidade e liberar todos os canais:\n\n"
         f"**1.** Leia as regras em {_mention(bot, guild, 'regras-west')}\n"
         f"**2.** Clique no botão **VERIFICAR-SE** logo abaixo\n"
-        f"**3.** Escolha seus cargos e a cor do seu nome\n\n{LINE}",
+        f"**3.** Diga **como quer ser chamado**: esse será o seu apelido\n"
+        f"**4.** Se já faz parte de um clan do servidor, escolha a **sigla** dele e seu apelido fica `SIGLA | Nome`\n"
+        f"**5.** Escolha seus cargos e a cor do seu nome\n\n{LINE}",
         color=GOLD, footer=footer_for("Verificação"),
     )
     return embed, VerifyView()
