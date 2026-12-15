@@ -81,6 +81,52 @@ def _mascarar(palavra: str) -> str:
     return palavra[0] + "*" * (len(palavra) - 1)
 
 
+# ── Gerenciamento de avisos ──────────────────────────────────────────────────
+def consultar_avisos(bot, guild_id: int, user_id: int) -> int:
+    """Retorna a quantidade atual de avisos de xingamento registrados para o usuário."""
+    dados = bot.store.guild(guild_id).get("xingamentos", {})
+    return max(0, int(dados.get(str(user_id), 0)))
+
+
+async def remover_aviso(
+    bot,
+    guild: discord.Guild,
+    user_id: int,
+    quantidade: int = 1,
+    remover_mute: bool = False,
+) -> tuple[int, bool]:
+    """Remove aviso(s) de xingamento de user_id e opcionalmente tira o timeout.
+
+    `quantidade=0` zera todos os avisos do membro.
+    Retorna `(avisos_removidos, mute_removido)`.
+    """
+    dados = bot.store.guild(guild.id).setdefault("xingamentos", {})
+    chave = str(user_id)
+    atual = max(0, int(dados.get(chave, 0)))
+
+    if quantidade <= 0 or quantidade >= atual:
+        removidos = atual
+        dados.pop(chave, None)
+    else:
+        removidos = quantidade
+        dados[chave] = atual - quantidade
+
+    if removidos > 0 or chave in dados:
+        bot.store.save()
+
+    mute_removido = False
+    if remover_mute:
+        membro = guild.get_member(user_id)
+        if membro and membro.timed_out_until:
+            try:
+                await membro.timeout(None, reason="Remoção de punição por xingamento")
+                mute_removido = True
+            except discord.HTTPException:
+                log.warning("Não consegui remover o timeout de %s", membro)
+
+    return removidos, mute_removido
+
+
 # ── Ação ─────────────────────────────────────────────────────────────────────
 ULTIMO: dict[tuple[int, int], float] = {}
 
@@ -179,3 +225,6 @@ def instalar(bot) -> None:
 
     bot.add_listener(filtro, "on_message")
     log.info("Filtro de xingamentos: módulo ativo (%s palavras)", len(_TERMOS))
+```[cite: 2]
+
+<FollowUp label="Quer que eu adicione também o comando no main.py?" query="Sim, adicione o comando /west remover_xingamento no main.py chamando as novas funções do xingamentos.py."/>
