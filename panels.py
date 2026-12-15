@@ -6,7 +6,7 @@ import discord
 
 from data import BEIGE, BROWN, COLORS, FOOTER, GOLD, LINE, RULES
 from helpers import get_channel, make_embed
-from views import ClanRegisterView, ColorView, PartnerView, RolesView, VerifyView
+from views import ClanRegisterView, ColorView, RolesView, VerifyView
 
 ORANGE = 0xE67E22
 
@@ -69,21 +69,17 @@ def build_colors(bot, guild):
     return embed, ColorView()
 
 
-def build_clan_partner(bot, guild):
-    anuncios = _mention(bot, guild, "clans-anuncios")
+def build_clan(bot, guild):
     embed = make_embed(
-        "🤝 CLANS E PARCERIAS",
-        f"{LINE}\n**🏰 Registrar clan**\n"
-        "Clique em **REGISTRAR MEU CLAN** e preencha o formulário (2 etapas): nome, sigla, líder, co-líder, "
-        "descrição e vantagens. Se aprovado, você recebe o cargo **Clan Lider**.\n\n"
-        "**🤝 Parceria**\n"
-        "Clique em **COMEÇAR PARCERIA** e informe os dados do seu clan. Se aprovada, você recebe o cargo **Parceiro**.\n\n"
-        f"A administração analisa os pedidos e divulga os aprovados em {anuncios}.\n{LINE}",
-        color=GOLD, footer=footer_for("Clans e Parcerias"),
+        "🏰 REGISTRO DE CLANS",
+        f"{LINE}\nTem um clan no Westbound? Registre-o na **WEST CENTRAL**!\n\n"
+        "Clique em **REGISTRAR MEU CLAN** e preencha o formulário (2 etapas):\n"
+        "• Nome e sigla (1 a 5 letras)\n• Nick do líder e do co-líder\n• Descrição e vantagens do clan\n\n"
+        f"A administração vai analisar. Se aprovado, seu clan será divulgado em {_mention(bot, guild, 'clans-anuncios')} "
+        f"e você recebe o cargo **Clan Lider**.\n{LINE}",
+        color=GOLD, footer=footer_for("Registro de Clans"),
     )
-    view = ClanRegisterView()
-    view.add_item(PartnerView().children[0])
-    return embed, view
+    return embed, ClanRegisterView()
 
 
 def build_mobile_opt(bot, guild):
@@ -128,6 +124,6 @@ PANELS = [
     ("verificar-se", "Verificação", build_verify),
     ("escolher-cargos", "Cargos", build_roles),
     ("escolher-cor", "Cores", build_colors),
-    ("clans-e-parcerias", "Clans e Parcerias", build_clan_partner),
+    ("registrar-clan", "Registro de Clans", build_clan),
     ("otimizacao-mobile", "Otimização Mobile", build_mobile_opt),
 ]
