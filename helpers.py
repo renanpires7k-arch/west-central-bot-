@@ -1,7 +1,9 @@
 """Funções auxiliares: embeds, cargos, canais, apelidos, clans e logs."""
 from __future__ import annotations
 
+import json
 import logging
+import os
 import re
 import time
 import unicodedata
@@ -9,11 +11,34 @@ from typing import Optional
 
 import discord
 
+import storage
 from data import BEIGE, FOOTER, GOLD, ROLE_NAMES, SEP
-from storage import load_json, save_json
 
 log = logging.getLogger("west")
 CLANS_FILE = "clans.json"
+
+
+def _read_json(path: str, default):
+    if hasattr(storage, "load_json"):
+        return storage.load_json(path, default=default)
+    if not os.path.exists(path):
+        return default
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return default
+
+
+def _write_json(path: str, data) -> None:
+    if hasattr(storage, "save_json"):
+        storage.save_json(path, data)
+        return
+    pasta = os.path.dirname(path)
+    if pasta:
+        os.makedirs(pasta, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
 
 
 def make_embed(
@@ -131,12 +156,12 @@ async def set_nick(
 
 
 def _load_clans_store() -> dict:
-    data = load_json(CLANS_FILE, default={})
+    data = _read_json(CLANS_FILE, default={})
     return data if isinstance(data, dict) else {}
 
 
 def _save_clans_store(data: dict) -> None:
-    save_json(CLANS_FILE, data)
+    _write_json(CLANS_FILE, data)
 
 
 async def list_clans(bot, guild: Optional[discord.Guild]) -> dict[str, dict]:
