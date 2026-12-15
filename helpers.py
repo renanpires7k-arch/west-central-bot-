@@ -9,10 +9,11 @@ from typing import Optional
 
 import discord
 
-from data import BEIGE, CLANS_FILE, FOOTER, GOLD, ROLE_NAMES, SEP
+from data import BEIGE, FOOTER, GOLD, ROLE_NAMES, SEP
 from storage import load_json, save_json
 
 log = logging.getLogger("west")
+CLANS_FILE = "clans.json"
 
 
 def make_embed(
