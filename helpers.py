@@ -13,7 +13,9 @@ import discord
 from data import BEIGE, FOOTER, GOLD, ROLE_NAMES, SEP
 
 log = logging.getLogger("west")
-CLANS_FILE = "clans.json"
+CLANS_FILE = os.path.join(
+    os.getenv("DATA_DIR") or os.getenv("RAILWAY_VOLUME_MOUNT_PATH") or "data", "clans.json"
+)
 
 
 def _read_json(path: str, default):
@@ -188,7 +190,7 @@ def register_clan(
     _save_clans_store(store)
 
 
-def remove_clan(bot, guild: Optional[discord.Guild], sigla: str) -> bool:
+async def remove_clan(bot, guild: Optional[discord.Guild], sigla: str) -> bool:
     """Remove um clan pela sigla. Retorna True se ele existia."""
     store = _load_clans_store()
     guild_key = str(guild.id) if guild else "global"
