@@ -30,7 +30,14 @@ def _role(key, name, color=0, perms=None, hoist=False, mentionable=False):
 # Os cargos de COR ficam logo abaixo da staff (para a cor escolhida aparecer no
 # nome) mas ACIMA dos demais, e a staff fica acima deles para a moderação
 # funcionar (um moderador só pode punir quem está abaixo dele na hierarquia).
-STAFF_TOP = [
+SEPARATOR_DEFS = [
+    _role("sep_staff", "━━━━ STAFF ━━━━", hoist=True),
+    _role("sep_colors", "━━━━ CORES ━━━━", hoist=True),
+    _role("sep_clans", "━━━━ CLANS ━━━━", hoist=True),
+    _role("sep_members", "━━━━ MEMBROS ━━━━", hoist=True),
+]
+
+STAFF_ROLES = [
     _role("pires", "• Pires •", 0xD4AF37, discord.Permissions(administrator=True), hoist=True),
     _role(
         "admin", "Administrador", 0xB22222,
@@ -92,10 +99,13 @@ COLORS = [
 
 COLOR_DEFS = [_role(f"cor_{s}", f"{COLOR_PREFIX}{n}", c) for s, n, c, _ in COLORS]
 
-ROLES_BELOW = [
+CLAN_ROLES = [
     _role("clan_lider", "Clan Lider", 0xA0522D, hoist=True),
     _role("sub_lider", "Sub Lider", 0xCD853F, hoist=True),
     _role("parceiro", "Parceiro", 0x6B8E23, hoist=True),
+]
+
+MEMBER_ROLES = [
     _role("vip", "VIP", 0xFFD700, hoist=True),
     _role("booster", "Booster", 0xF47FFF, hoist=True),
     _role("membro", "Membro", 0xD2B48C),
@@ -112,11 +122,27 @@ ROLES_BELOW = [
     _role("notif_avisos", "Notif • Avisos", mentionable=True),
 ]
 
-ALL_ROLE_DEFS = STAFF_TOP + COLOR_DEFS + ROLES_BELOW
+ALL_ROLE_DEFS = (
+    [SEPARATOR_DEFS[0]]
+    + STAFF_ROLES
+    + [SEPARATOR_DEFS[1]]
+    + COLOR_DEFS
+    + [SEPARATOR_DEFS[2]]
+    + CLAN_ROLES
+    + [SEPARATOR_DEFS[3]]
+    + MEMBER_ROLES
+)
 ROLE_NAMES = {d["key"]: d["name"] for d in ALL_ROLE_DEFS}
 COLOR_KEYS = [d["key"] for d in COLOR_DEFS]
 
 STAFF_KEYS = ["ajudante", "mod", "admin", "pires"]
+SEPARATOR_KEYS = {
+    "staff": "sep_staff",
+    "colors": "sep_colors",
+    "clans": "sep_clans",
+    "members": "sep_members",
+}
+SEPARATOR_ROLE_KEYS = tuple(SEPARATOR_KEYS.values())
 APPROVER_KEYS = ["mod", "admin", "pires"]  # podem aprovar clans/parcerias
 
 # (key do cargo, rótulo, emoji, grupo)

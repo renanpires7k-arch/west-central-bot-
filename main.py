@@ -17,6 +17,7 @@ import convites
 import guerra
 import painel
 import protecao
+import separadores
 from antispam import AntiSpam
 from data import BROWN, CATEGORIES, COLOR_KEYS, GENDER_KEYS, GOLD, GREEN, RED, ROLE_NAMES, SEP
 from helpers import get_channel, get_role, is_approver, log_action, make_embed, remove_clan
@@ -89,6 +90,7 @@ class WestBot(commands.Bot):
             self.add_view(view)
         painel.instalar(self)
         protecao.instalar(self)
+        separadores.instalar(self)
         cargos_clan.instalar(self)
         convites.instalar(self)
         guerra.instalar(self)
@@ -123,6 +125,7 @@ class WestBot(commands.Bot):
             log.error("SEM PERMISSÃO em %s. Convide o bot com a permissão de Administrador e coloque o cargo dele no topo.", guild.name)
         except Exception:
             log.exception("Erro no setup de %s", guild.name)
+        await separadores.sincronizar_todos(self, guild)
         await instalar_botoes_edicao_clan(self, guild)
         await self.limpar_punicoes_xingamentos(guild)
 

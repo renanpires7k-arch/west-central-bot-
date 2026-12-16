@@ -55,9 +55,10 @@ git push -u origin main
 
 | Sistema | Como funciona |
 |---|---|
-| **Estrutura** | 6 categorias, 27 canais, 49 cargos, com permissões e hierarquia |
+| **Estrutura** | 6 categorias, 27 canais e separadores visuais, com permissões e hierarquia de cargos |
 | **Verificação** | Novato só vê `regras-west` e `verificar-se`. O botão **VERIFICAR-SE** dá o cargo **Membro**, libera os canais, o canal de verificação some e a boas-vindas é enviada |
 | **Cargos** | Botões de gênero (exclusivo), orientação e notificações. Clicou = adiciona, clicou de novo = remove |
+| **Separadores de cargos** | O bot organiza a lista em Staff, Clans, Cores e Membros, mantendo o separador de cada pessoa conforme seus cargos |
 | **Cores** | 30 cargos de cor (nomes discretos `◦ Vermelho`…). Dois menus + botão de remover. Só **uma** cor por vez |
 | **Clans** | Botão → formulário em 2 etapas → aprovação → anúncio em `clans-anuncios`; o líder registrado pode editar os dados pelo botão no anúncio, e a mudança da sigla atualiza cargos e apelidos |
 | **Parcerias** | Mesmo fluxo, com cargo **Parceiro** |
