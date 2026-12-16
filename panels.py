@@ -5,7 +5,7 @@ import os
 import discord
 
 from data import BEIGE, BROWN, COLORS, FOOTER, GOLD, LINE, RULES
-from helpers import get_channel, make_embed
+from helpers import get_channel, get_channel_lang, make_embed
 from views import ClanRegisterView, ClanRoleView, ColorView, RolesView, VerifyView
 
 ORANGE = 0xE67E22
@@ -32,15 +32,29 @@ def build_rules(bot, guild):
 
 
 def build_verify(bot, guild):
+    def regras(lang: str) -> str:
+        ch = get_channel_lang(bot, guild, "regras-west", lang)
+        return ch.mention if ch else "#regras-west"
+
     embed = make_embed(
-        "🔐 PORTÃO DA CIDADE • VERIFICAÇÃO",
-        f"{LINE}\nSeja bem-vindo(a) à **WEST CENTRAL**, a central da comunidade de **Westbound**! 🤠\n\n"
-        f"Para entrar na cidade e liberar todos os canais:\n\n"
-        f"**1.** Leia as regras em {_mention(bot, guild, 'regras-west')}\n"
-        f"**2.** Clique no botão **VERIFICAR-SE** logo abaixo\n"
-        f"**3.** Informe **como quer ser chamado** e, se tiver, a **sigla do seu clan**\n"
-        f"**4.** Seu apelido será atualizado automaticamente (`SIGLA | Nome` quando houver sigla)\n"
-        f"**5.** Escolha seus cargos e a cor do seu nome\n\n{LINE}",
+        "🔐 PORTÃO DA CIDADE • CITY GATE • PUERTA DE LA CIUDAD",
+        f"{LINE}\n"
+        "🇧🇷 **Português** — Seja bem-vindo(a) à **WEST CENTRAL**, a central da comunidade de **Westbound**! 🤠\n"
+        f"**1.** Leia as regras em {regras('pt')}\n"
+        "**2.** Clique em **VERIFICAR-SE** 🇧🇷 abaixo — esse botão também define seu idioma\n"
+        "**3.** Informe como quer ser chamado e, se tiver, a sigla do seu clan\n"
+        "**4.** Escolha seus cargos e a cor do seu nome\n\n"
+        "🇺🇸 **English** — Welcome to **WEST CENTRAL**, the **Westbound** community hub! 🤠\n"
+        f"**1.** Read the rules in {regras('en')}\n"
+        "**2.** Click **VERIFY** 🇺🇸 below — this button also sets your language\n"
+        "**3.** Tell us what to call you and, if you have one, your clan tag\n"
+        "**4.** Pick your roles and your name color\n\n"
+        "🇪🇸 **Español** — ¡Bienvenido(a) a **WEST CENTRAL**, la central de la comunidad de **Westbound**! 🤠\n"
+        f"**1.** Lee las reglas en {regras('es')}\n"
+        "**2.** Pulsa **VERIFICARSE** 🇪🇸 abajo — este botón también define tu idioma\n"
+        "**3.** Dinos cómo quieres que te llamemos y, si tienes, la sigla de tu clan\n"
+        "**4.** Elige tus roles y el color de tu nombre\n\n"
+        f"{LINE}",
         color=GOLD, footer=footer_for("Verificação"),
     )
     return embed, VerifyView()
@@ -53,7 +67,8 @@ def build_roles(bot, guild):
         "**👤 Gênero** *(escolha um)*\n👨 Homem • 👩 Mulher\n\n"
         "**🏳️‍🌈 Orientação sexual** *(opcional)*\n💙 Heterossexual • 🌈 Homossexual • 💖 Bissexual • 💛 Pansexual • 🖤 Assexual\n\n"
         "**🔔 Notificações**\n🤠 Atualizações do Westbound\n🛠 Atualizações do servidor\n📢 Avisos importantes\n\n"
-        "**🔞 +18**\nClique apenas se você tiver 18 anos ou mais. O cargo libera o canal **Conversa liberada**.",
+        "**🔞 +18**\nClique apenas se você tiver 18 anos ou mais. O cargo libera o canal **Conversa liberada**.\n\n"
+        "**🌐 Idioma / Language / Idioma** *(escolha um — define quais canais você vê)*\n🇧🇷 Português • 🇺🇸 English • 🇪🇸 Español",
         color=BEIGE, footer=footer_for("Cargos"),
     )
     return embed, RolesView()

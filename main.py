@@ -14,12 +14,13 @@ from dotenv import load_dotenv
 
 import cargos_clan
 import convites
+import espelho
 import guerra
 import painel
 import protecao
 import separadores
 from antispam import AntiSpam
-from data import BROWN, CATEGORIES, COLOR_KEYS, GENDER_KEYS, GOLD, GREEN, RED, ROLE_NAMES, SEP
+from data import BROWN, CATEGORIES, COLOR_KEYS, GENDER_KEYS, GOLD, GREEN, LANG_KEYS, RED, ROLE_NAMES, SEP
 from helpers import get_channel, get_role, is_approver, log_action, make_embed, remove_clan
 from setup_guild import run_setup
 from storage import Store
@@ -93,6 +94,7 @@ class WestBot(commands.Bot):
         separadores.instalar(self)
         cargos_clan.instalar(self)
         convites.instalar(self)
+        espelho.instalar(self)
         guerra.instalar(self)
 
         async def so_dono(interaction: discord.Interaction) -> bool:
@@ -340,7 +342,7 @@ class WestGroup(app_commands.Group):
         await interaction.response.defer(ephemeral=True, thinking=True)
 
         # Cargos que serão removidos para deixar o usuário zerado como recém-chegado
-        keys_para_remover = {"membro"}
+        keys_para_remover = {"membro", *LANG_KEYS}
         if limpar_cargos_extras:
             keys_para_remover.update(GENDER_KEYS)
             keys_para_remover.update(COLOR_KEYS)

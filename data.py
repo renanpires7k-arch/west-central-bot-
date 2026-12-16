@@ -109,6 +109,9 @@ MEMBER_ROLES = [
     _role("vip", "VIP", 0xFFD700, hoist=True),
     _role("booster", "Booster", 0xF47FFF, hoist=True),
     _role("membro", "Membro", 0xD2B48C),
+    _role("lang_pt", "Português", 0x2ECC71),
+    _role("lang_en", "English", 0x3498DB),
+    _role("lang_es", "Español", 0xE74C3C),
     _role("adulto", "+18", 0x9B59B6),
     _role("homem", "Homem"),
     _role("mulher", "Mulher"),
@@ -158,9 +161,13 @@ ROLE_BUTTONS = [
     ("notif_servidor", "Atualizações do servidor", "🛠", "notif"),
     ("notif_avisos", "Avisos importantes", "📢", "notif"),
     ("adulto", "+18", "🔞", "adult"),
+    ("lang_pt", "Português", "🇧🇷", "lang"),
+    ("lang_en", "English", "🇺🇸", "lang"),
+    ("lang_es", "Español", "🇪🇸", "lang"),
 ]
 GENDER_KEYS = ("homem", "mulher")
-GROUP_ROW = {"gender": 0, "orientation": 1, "notif": 2, "adult": 3}
+LANG_KEYS = ("lang_pt", "lang_en", "lang_es")  # idioma: exclusivo (um por pessoa)
+GROUP_ROW = {"gender": 0, "orientation": 1, "notif": 2, "adult": 3, "lang": 4}
 
 # ── Categorias e canais ──────────────────────────────────────────────────────
 # (nome-base, emoji, tipo de permissão, tópico, nome customizado opcional)

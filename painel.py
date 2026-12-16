@@ -9,7 +9,7 @@ from discord import app_commands, ui
 
 import convites
 from data import (
-    CATEGORIES, COLOR_KEYS, GOLD, GENDER_KEYS, ROLE_NAMES,
+    CATEGORIES, COLOR_KEYS, GOLD, GENDER_KEYS, LANG_KEYS, ROLE_NAMES,
 )
 from helpers import get_channel, get_role, is_approver, list_clans, log_action, make_embed, remove_clan
 from setup_guild import run_setup
@@ -261,7 +261,7 @@ async def _reset_verifications(interaction: discord.Interaction, *, extras: bool
         return await interaction.response.send_message("❌ Cargo **Membro** não encontrado.", ephemeral=True)
     await interaction.response.defer(ephemeral=True, thinking=True)
 
-    keys = {"membro", "adulto"}
+    keys = {"membro", "adulto", *LANG_KEYS}
     if extras:
         keys.update(GENDER_KEYS)
         keys.update(COLOR_KEYS)

@@ -96,6 +96,16 @@ def get_channel(bot, guild: Optional[discord.Guild], base: str) -> Optional[disc
     return None
 
 
+def get_channel_lang(bot, guild: Optional[discord.Guild], base: str, lang: str) -> Optional[discord.TextChannel]:
+    """Canal no idioma pedido (pt/en/es). Se a cópia não existir, devolve o canal original."""
+    canal = get_channel(bot, guild, base)
+    if canal is None or lang == "pt":
+        return canal
+    ids = bot.store.guild(guild.id).get("espelho", {}).get("canais", {}).get(str(canal.id), {})
+    copia = guild.get_channel(ids.get(lang) or 0)
+    return copia or canal
+
+
 def get_role(bot, guild: Optional[discord.Guild], key: str) -> Optional[discord.Role]:
     """Localiza um cargo pelo nome mapeado em ROLE_NAMES ou pelo próprio key."""
     if guild is None:

@@ -91,3 +91,23 @@ git push -u origin main
 | Cargos criados fora de ordem / "sem permissão" | Suba o cargo do bot para o topo e use **Painel → Servidor → Executar setup** |
 | Botão não responde logo após reiniciar | Aguarde alguns segundos, o bot ainda está conectando |
 | Formulário de clan não chega ao solicitante | O membro precisa permitir mensagens privadas do servidor |
+
+## 7) Idiomas (Português • English • Español)
+
+O servidor tem **3 idiomas**. Cada pessoa escolhe o seu e só vê os canais daquele idioma.
+
+**Como funciona**
+- No `verificar-se` há **3 botões** (🇧🇷 VERIFICAR-SE • 🇺🇸 VERIFY • 🇪🇸 VERIFICARSE). O botão escolhido define o idioma: o formulário, as mensagens e a boas-vindas saem nesse idioma, e a pessoa recebe **Membro** + o cargo do idioma (**Português**, **English** ou **Español**).
+- Quem já é membro troca de idioma nos botões do canal `escolher-cargos`.
+- Os canais em inglês e espanhol são **cópias** dos originais, com nomes traduzidos e sufixo `-en` / `-es`. Os painéis (cargos, cores, clans…) são publicados traduzidos nas cópias.
+- **Reenvio traduzido (texto + imagens)** só nos canais de **avisos** (notícias, avisos, atualizações, novidades, exposed, anúncios de clans, guerra e resultados). Nos canais de **conversa** (chat, mídia, resenha, dúvidas, sugestões, técnicas…) cada idioma conversa normalmente na sua própria cópia, sem reenvio.
+- `verificar-se` é único para os 3 idiomas e o canal **Conversa liberada (+18)** não ganha cópias.
+
+**Primeira vez (comandos, só o dono)**
+1. Faça o deploy e espere o bot criar os 3 cargos de idioma e republicar os painéis.
+2. `/idiomas criar` — cria as cópias em inglês e espanhol (use `copiar_antigas` para copiar avisos recentes).
+3. `/idiomas migrar confirmar:CONFIRMAR` — os canais originais passam a ser liberados pelo cargo **Português** e todos os membros atuais recebem esse cargo.
+
+Outros comandos: `/idiomas canal` (liga/desliga o reenvio de um canal de avisos), `/idiomas listar`, `/idiomas desfazer`.
+
+A lista padrão dos canais com reenvio está em `FORWARD_SLUGS`, no topo de `espelho.py`. A tradução usa o Google Tradutor via `deep-translator` (sem chave de API).

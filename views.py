@@ -10,13 +10,14 @@ import discord
 from discord import ui
 
 from data import (
-    BEIGE, BROWN, COLOR_KEYS, COLORS, GENDER_KEYS, GOLD, GREEN, GROUP_ROW, RED,
+    BEIGE, BROWN, COLOR_KEYS, COLORS, GENDER_KEYS, GOLD, GREEN, GROUP_ROW, LANG_KEYS, RED,
     ROLE_BUTTONS, ROLE_NAMES,
 )
 from helpers import (
-    clean_name, ensure_clan_role, get_channel, get_role, is_approver, list_clans, log_action,
-    make_embed, register_clan, set_nick, update_clan_message_ids, update_clan_registration,
+    clean_name, ensure_clan_role, get_channel, get_channel_lang, get_role, is_approver, list_clans,
+    log_action, make_embed, register_clan, set_nick, update_clan_message_ids, update_clan_registration,
 )
+from i18n import FLAG, LANG_NAMES, LANG_ROLE_KEY, LANGS, t
 
 log = logging.getLogger("west")
 
@@ -49,34 +50,34 @@ def cooldown_left(kind: str, user_id: int) -> int:
     return max(0, int(COOLDOWNS.get((kind, user_id), 0) - time.time()))
 
 
-def error_embed(text: str) -> discord.Embed:
-    return make_embed("⚠️ Atenção", text, color=RED)
+def error_embed(text: str, lang: str = "pt") -> discord.Embed:
+    return make_embed(t(lang, "err_title"), text, color=RED)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
 # VERIFICAÇÃO
 # ══════════════════════════════════════════════════════════════════════════════
-async def post_welcome(bot, member: discord.Member, sigla: Optional[str] = None) -> None:
+async def post_welcome(bot, member: discord.Member, sigla: Optional[str] = None, lang: str = "pt") -> None:
     guild = member.guild
-    channel = get_channel(bot, guild, "boas-vindas")
+    channel = get_channel_lang(bot, guild, "boas-vindas", lang)
     if channel is None:
         return
-    cargos = get_channel(bot, guild, "escolher-cargos")
-    cores = get_channel(bot, guild, "escolher-cor")
-    chat = get_channel(bot, guild, "chat-west")
-    regras = get_channel(bot, guild, "regras-west")
-    linhas = [f"{member.mention}, seja muito bem-vindo(a) à **WEST CENTRAL**! 🤠\n"]
+    cargos = get_channel_lang(bot, guild, "escolher-cargos", lang)
+    cores = get_channel_lang(bot, guild, "escolher-cor", lang)
+    chat = get_channel_lang(bot, guild, "chat-west", lang)
+    regras = get_channel_lang(bot, guild, "regras-west", lang)
+    linhas = [t(lang, "welcome_hello", mention=member.mention)]
     if sigla:
-        linhas.append(f"🏰 Clan: **{sigla}**")
+        linhas.append(t(lang, "welcome_clan", sigla=sigla))
     if cargos and cores:
-        linhas.append(f"🎭 Escolha seus cargos em {cargos.mention} e a cor do seu nome em {cores.mention}.")
+        linhas.append(t(lang, "welcome_roles", cargos=cargos.mention, cores=cores.mention))
     if chat:
-        linhas.append(f"💬 Venha trocar uma ideia em {chat.mention}.")
+        linhas.append(t(lang, "welcome_chat", chat=chat.mention))
     if regras:
-        linhas.append(f"📜 Qualquer dúvida, releia as regras em {regras.mention}.")
-    embed = make_embed("🌵 UM NOVO FORASTEIRO CHEGOU À CIDADE!", "\n".join(linhas), color=GOLD)
+        linhas.append(t(lang, "welcome_rules", regras=regras.mention))
+    embed = make_embed(t(lang, "welcome_title"), "\n".join(linhas), color=GOLD)
     embed.set_thumbnail(url=member.display_avatar.url)
-    embed.add_field(name="🏠 Morador nº", value=f"{guild.member_count}", inline=True)
+    embed.add_field(name=t(lang, "welcome_house"), value=f"{guild.member_count}", inline=True)
     try:
         await channel.send(
             content=member.mention, embed=embed,
@@ -86,8 +87,10 @@ async def post_welcome(bot, member: discord.Member, sigla: Optional[str] = None)
         log.warning("Falha ao enviar boas-vindas: %s", exc)
 
 
-async def finish_verification(interaction: discord.Interaction, nome: str, sigla: Optional[str]) -> None:
-    """Última etapa: cargo Membro, apelido (SIGLA | Nome), boas-vindas e registro."""
+async def finish_verification(
+    interaction: discord.Interaction, nome: str, sigla: Optional[str], lang: str = "pt",
+) -> None:
+    """Última etapa: cargos Membro + idioma, apelido (SIGLA | Nome), boas-vindas e registro."""
     bot, guild, member = interaction.client, interaction.guild, interaction.user
     if not interaction.response.is_done():
         await interaction.response.defer(ephemeral=True)
@@ -97,119 +100,136 @@ async def finish_verification(interaction: discord.Interaction, nome: str, sigla
 
     membro = get_role(bot, guild, "membro")
     if membro is None:
-        return await done(error_embed("O cargo **Membro** não foi encontrado. Avise a administração."))
+        return await done(error_embed(t(lang, "err_member_role"), lang))
     if membro in member.roles:
-        return await done(make_embed("✅ Você já está verificado!", "Aproveite a cidade, parceiro. 🤠", color=GREEN))
+        return await done(make_embed(t(lang, "already_title"), t(lang, "already_body"), color=GREEN))
+    cargo_idioma = get_role(bot, guild, LANG_ROLE_KEY[lang])
     try:
-        await member.add_roles(membro, reason="Verificação — WEST CENTRAL")
+        # Membro e idioma entram juntos: o cargo de idioma só vale para quem é Membro.
+        novos = [membro] + ([cargo_idioma] if cargo_idioma else [])
+        await member.add_roles(*novos, reason="Verificação — WEST CENTRAL")
     except discord.Forbidden:
-        return await done(error_embed(
-            "Não consegui te dar o cargo **Membro**. Avise a administração: o cargo do bot precisa estar acima de **Membro**."))
+        return await done(error_embed(t(lang, "err_give_role"), lang))
 
     ok, nick = await set_nick(member, sigla, nome)
-    cargos = get_channel(bot, guild, "escolher-cargos")
-    cores = get_channel(bot, guild, "escolher-cor")
-    linhas = ["Bem-vindo à **WEST CENTRAL**! Todos os canais foram liberados."]
-    linhas.append(f"🏷 Seu apelido: **{nick}**" if ok else
-                  f"⚠️ Não consegui mudar seu apelido (o Discord não permite para o dono ou cargos acima do bot). Pedimos que você mude manualmente para **{nick}**.")
+    cargos = get_channel_lang(bot, guild, "escolher-cargos", lang)
+    cores = get_channel_lang(bot, guild, "escolher-cor", lang)
+    linhas = [t(lang, "done_body")]
+    linhas.append(t(lang, "done_nick", nick=nick) if ok else t(lang, "done_nick_fail", nick=nick))
     if cargos and cores:
-        linhas.append(f"\nAgora escolha seus cargos em {cargos.mention} e a cor do nome em {cores.mention}.")
-    await done(make_embed("✅ Verificação concluída!", "\n".join(linhas), color=GREEN))
-    await post_welcome(bot, member, sigla)
+        linhas.append(t(lang, "done_next", cargos=cargos.mention, cores=cores.mention))
+    await done(make_embed(t(lang, "done_title"), "\n".join(linhas), color=GREEN))
+    await post_welcome(bot, member, sigla, lang)
     await log_action(
         bot, guild, "✅ Membro verificado",
-        f"{member.mention} (`{member}`) se verificou como **{nick}**" + (f" • clan **{sigla}**" if sigla else " • sem clan") + ".",
+        f"{member.mention} (`{member}`) se verificou como **{nick}** • idioma **{LANG_NAMES[lang]}**"
+        + (f" • clan **{sigla}**" if sigla else " • sem clan") + ".",
         color=GREEN)
 
 
 class ClanPick(ui.Select):
-    def __init__(self, items: list, index: int, total: int):
+    def __init__(self, items: list, index: int, total: int, lang: str = "pt"):
         options = [
             discord.SelectOption(
                 label=f"[{sig}] {info['nome']}"[:100], value=sig,
-                description="Clan parceiro" if info.get("tipo") == "partner" else "Clan registrado",
+                description=t(lang, "clan_partner") if info.get("tipo") == "partner" else t(lang, "clan_registered"),
                 emoji="🤝" if info.get("tipo") == "partner" else "🏰")
             for sig, info in items
         ]
         sufixo = f" ({index + 1}/{total})" if total > 1 else ""
-        super().__init__(placeholder=f"🏰 Já sou de um clan — escolha o seu{sufixo}", options=options, row=index)
+        super().__init__(placeholder=t(lang, "clan_placeholder", sufixo=sufixo), options=options, row=index)
+        self.lang = lang
 
     async def callback(self, interaction: discord.Interaction):
-        await finish_verification(interaction, self.view.nome, self.values[0])
+        await finish_verification(interaction, self.view.nome, self.values[0], self.lang)
 
 
 class VerifyClanView(ui.View):
     """Segunda etapa da verificação: escolher o clan (ou dizer que não tem)."""
 
-    def __init__(self, nome: str, clans: dict):
+    def __init__(self, nome: str, clans: dict, lang: str = "pt"):
         super().__init__(timeout=600)
         self.nome = nome
+        self.lang = lang
         itens = sorted(clans.items())[:100]  # 4 menus x 25 opções
         grupos = [itens[i:i + 25] for i in range(0, len(itens), 25)]
         for i, grupo in enumerate(grupos):
-            self.add_item(ClanPick(grupo, i, len(grupos)))
+            self.add_item(ClanPick(grupo, i, len(grupos), lang))
+        botao = ui.Button(label=t(lang, "clan_none"), emoji="🚫", style=discord.ButtonStyle.secondary, row=4)
+        botao.callback = self._sem_clan
+        self.add_item(botao)
 
-    @ui.button(label="Não faço parte de nenhum clan", emoji="🚫", style=discord.ButtonStyle.secondary, row=4)
-    async def sem_clan(self, interaction: discord.Interaction, button: ui.Button):
-        await finish_verification(interaction, self.nome, None)
+    async def _sem_clan(self, interaction: discord.Interaction):
+        await finish_verification(interaction, self.nome, None, self.lang)
 
 
-class VerifyModal(ui.Modal, title="Verificação • WEST CENTRAL"):
-    nome = ui.TextInput(label="Como você quer ser chamado?", placeholder="Ex.: Matheus", min_length=2, max_length=24)
-    sigla = ui.TextInput(
-        label="Sigla do seu clan (opcional)",
-        placeholder="Ex.: WCC (deixe vazio se não tiver clan)",
-        min_length=0,
-        max_length=5,
-        required=False,
-    )
+class VerifyModal(ui.Modal):
+    def __init__(self, lang: str = "pt"):
+        super().__init__(title=t(lang, "modal_title"))
+        self.lang = lang
+        self.nome = ui.TextInput(
+            label=t(lang, "modal_name_label"), placeholder=t(lang, "modal_name_ph"), min_length=2, max_length=24)
+        self.sigla = ui.TextInput(
+            label=t(lang, "modal_tag_label"), placeholder=t(lang, "modal_tag_ph"),
+            min_length=0, max_length=5, required=False)
+        self.add_item(self.nome)
+        self.add_item(self.sigla)
 
     async def on_submit(self, interaction: discord.Interaction):
+        lang = self.lang
         nome = clean_name(self.nome.value)
         if not nome:
-            return await reply(interaction, embed=error_embed(
-                "Esse nome não é válido. Use de 2 a 24 caracteres, sem links de convite.\nClique em **VERIFICAR-SE** e tente de novo."))
+            return await reply(interaction, embed=error_embed(t(lang, "err_name"), lang))
 
         sigla_texto = self.sigla.value.strip()
         sigla_informada: Optional[str] = None
         if sigla_texto:
             sigla_informada = clean_sigla(sigla_texto)
             if not sigla_informada:
-                return await reply(interaction, embed=error_embed(
-                    "Essa sigla não é válida. Use de 1 a 5 caracteres (letras ou números), sem espaços ou `|`.\n"
-                    "Clique em **VERIFICAR-SE** e tente de novo."))
+                return await reply(interaction, embed=error_embed(t(lang, "err_tag"), lang))
 
         await interaction.response.defer(ephemeral=True)
         if sigla_informada:
-            return await finish_verification(interaction, nome, sigla_informada)
+            return await finish_verification(interaction, nome, sigla_informada, lang)
 
         clans = await list_clans(interaction.client, interaction.guild)
         removidos = interaction.client.store.guild(interaction.guild.id).get("removed_clans", [])
         clans = {sigla: info for sigla, info in clans.items() if sigla not in removidos}
         if not clans:  # ainda não há clans no servidor: verifica direto
-            return await finish_verification(interaction, nome, None)
+            return await finish_verification(interaction, nome, None, lang)
         await interaction.followup.send(
-            embed=make_embed(
-                f"🏷 Prazer, {nome}!",
-                "Você já faz parte de algum clan do servidor?\n\n"
-                "• **Sim:** escolha o seu no menu abaixo. Seu apelido ficará `SIGLA | " + nome + "`.\n"
-                "• **Não:** clique em **Não faço parte de nenhum clan**.", color=GOLD),
-            view=VerifyClanView(nome, clans), ephemeral=True)
+            embed=make_embed(t(lang, "clan_title", nome=nome), t(lang, "clan_body", nome=nome), color=GOLD),
+            view=VerifyClanView(nome, clans, lang), ephemeral=True)
+
+
+class VerifyButton(ui.Button):
+    """Um botão de verificação por idioma: escolher o botão = escolher o idioma."""
+
+    ROTULOS = {"pt": "VERIFICAR-SE", "en": "VERIFY", "es": "VERIFICARSE"}
+
+    def __init__(self, lang: str):
+        super().__init__(
+            label=self.ROTULOS[lang], emoji=FLAG[lang], style=discord.ButtonStyle.success,
+            custom_id=f"wc:verify:{lang}")
+        self.lang = lang
+
+    async def callback(self, interaction: discord.Interaction):
+        bot, guild, member = interaction.client, interaction.guild, interaction.user
+        lang = self.lang
+        membro = get_role(bot, guild, "membro")
+        if membro is None:
+            return await reply(interaction, embed=error_embed(t(lang, "err_member_role"), lang))
+        if membro in member.roles:
+            return await reply(interaction, embed=make_embed(
+                t(lang, "already_title"), t(lang, "already_body"), color=GREEN))
+        await interaction.response.send_modal(VerifyModal(lang))
 
 
 class VerifyView(ui.View):
     def __init__(self):
         super().__init__(timeout=None)
-
-    @ui.button(label="VERIFICAR-SE", emoji="✅", style=discord.ButtonStyle.success, custom_id="wc:verify")
-    async def verify(self, interaction: discord.Interaction, button: ui.Button):
-        bot, guild, member = interaction.client, interaction.guild, interaction.user
-        membro = get_role(bot, guild, "membro")
-        if membro is None:
-            return await reply(interaction, embed=error_embed("O cargo **Membro** não foi encontrado. Avise a administração."))
-        if membro in member.roles:
-            return await reply(interaction, embed=make_embed("✅ Você já está verificado!", "Aproveite a cidade, parceiro. 🤠", color=GREEN))
-        await interaction.response.send_modal(VerifyModal())
+        for lang in LANGS:
+            self.add_item(VerifyButton(lang))
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -365,7 +385,33 @@ class ClanRoleView(ui.View):
 # ══════════════════════════════════════════════════════════════════════════════
 # CARGOS (gênero, orientação, notificações)
 # ══════════════════════════════════════════════════════════════════════════════
+async def set_language(interaction: discord.Interaction, key: str) -> None:
+    """Idioma é exclusivo: escolher um troca o anterior (e clicar no mesmo não remove)."""
+    bot, guild, member = interaction.client, interaction.guild, interaction.user
+    lang = next(l for l, k in LANG_ROLE_KEY.items() if k == key)
+    membro = get_role(bot, guild, "membro")
+    if membro is not None and membro not in member.roles:
+        return await reply(interaction, embed=error_embed(t(lang, "lang_need_member"), lang))
+    role = get_role(bot, guild, key)
+    if role is None:
+        return await reply(interaction, embed=error_embed(f"Role **{ROLE_NAMES.get(key, key)}** not found.", lang))
+    await interaction.response.defer(ephemeral=True)
+    try:
+        outros = [r for r in (get_role(bot, guild, k) for k in LANG_KEYS if k != key) if r and r in member.roles]
+        if role not in member.roles:
+            await member.add_roles(role, reason="Seleção de idioma")
+        if outros:
+            await member.remove_roles(*outros, reason="Seleção de idioma")
+    except discord.Forbidden:
+        return await reply(interaction, embed=error_embed(
+            "Não tenho permissão para mexer nesse cargo. / I can't manage that role.", lang))
+    await reply(interaction, embed=make_embed(
+        t(lang, "lang_title"), t(lang, "lang_set", nome=LANG_NAMES[lang]), color=GREEN))
+
+
 async def toggle_role(interaction: discord.Interaction, key: str) -> None:
+    if key in LANG_KEYS:
+        return await set_language(interaction, key)
     bot, guild, member = interaction.client, interaction.guild, interaction.user
     membro = get_role(bot, guild, "membro")
     if membro is not None and membro not in member.roles:
@@ -396,6 +442,7 @@ class RoleButton(ui.Button):
         style = (
             discord.ButtonStyle.danger if group == "adult"
             else discord.ButtonStyle.success if group == "notif"
+            else discord.ButtonStyle.primary if group == "lang"
             else discord.ButtonStyle.secondary
         )
         super().__init__(label=label, emoji=emoji, style=style, custom_id=f"wc:role:{key}", row=GROUP_ROW[group])

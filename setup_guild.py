@@ -40,12 +40,12 @@ def build_overwrites(guild: discord.Guild, kind: str, roles: dict) -> dict:
     elif kind == "verify":  # novatos veem; depois de verificado o canal some
         ow[everyone] = PO(view_channel=True, read_message_history=True, **no_send)
         ow[membro] = PO(view_channel=False)
-    elif kind == "member_ro":  # só membros, somente leitura
+    elif kind == "member_ro":  # só membros (idioma Português), somente leitura
         ow[everyone] = PO(view_channel=False, **no_send)
-        ow[membro] = PO(view_channel=True, read_message_history=True, add_reactions=True)
-    elif kind == "member_chat":  # só membros, podem conversar
+        ow[roles["lang_pt"]] = PO(view_channel=True, read_message_history=True, add_reactions=True)
+    elif kind == "member_chat":  # só membros (idioma Português), podem conversar
         ow[everyone] = PO(view_channel=False)
-        ow[membro] = PO(**member_chat)
+        ow[roles["lang_pt"]] = PO(**member_chat)
     elif kind == "adult_chat":  # só membros com cargo +18 e staff
         ow[everyone] = PO(view_channel=False)
         ow[membro] = PO(view_channel=False)
